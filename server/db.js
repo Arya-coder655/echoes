@@ -219,6 +219,48 @@ export async function initDatabase() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
+    // 11b. Create Anonymous Social Profiles Table (My Echo Profile)
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS anonymous_profiles (
+        identity_id VARCHAR(64) PRIMARY KEY,
+        display_name VARCHAR(48) NOT NULL,
+        username VARCHAR(32) NOT NULL,
+        bio VARCHAR(180) DEFAULT '',
+        quote VARCHAR(160) DEFAULT '',
+        mood VARCHAR(32) DEFAULT 'Reflective',
+        avatar_theme VARCHAR(32) DEFAULT 'midnight',
+        avatar_pattern VARCHAR(32) DEFAULT 'orb',
+        avatar_accent VARCHAR(32) DEFAULT '#FF704F',
+        is_public TINYINT(1) DEFAULT 1,
+        allow_sharing TINYINT(1) DEFAULT 1,
+        allow_moments TINYINT(1) DEFAULT 1,
+        username_changes_count INT DEFAULT 0,
+        last_username_change_at BIGINT DEFAULT 0,
+        updated_at BIGINT NOT NULL,
+        created_at BIGINT NOT NULL,
+        UNIQUE KEY uq_profile_username (username),
+        INDEX idx_profile_public (is_public, allow_sharing)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 11c. Create Echo Moments Table (24-hour temporary anonymous emotional bubbles)
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS echo_moments (
+        id VARCHAR(64) PRIMARY KEY,
+        identity_id VARCHAR(64) NOT NULL,
+        moment_type VARCHAR(36) NOT NULL,
+        text VARCHAR(280) NOT NULL,
+        gradient_id VARCHAR(32) NOT NULL DEFAULT 'midnight',
+        mood_icon VARCHAR(16) NOT NULL DEFAULT '🌙',
+        animation_style VARCHAR(32) NOT NULL DEFAULT 'float',
+        is_public TINYINT(1) DEFAULT 1,
+        created_at BIGINT NOT NULL,
+        expires_at BIGINT NOT NULL,
+        INDEX idx_moment_identity (identity_id, expires_at),
+        INDEX idx_moment_expires (expires_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
     // 12. Check if empty and seed initial sanctuary echoes
     const [rows] = await pool.query('SELECT COUNT(*) as count FROM echoes');
     if (rows[0].count === 0) {
@@ -1385,12 +1427,32 @@ export async function registerOrVerifyIdentity(identityId, identitySecret) {
     const salt = crypto.randomBytes(16).toString('hex');
     const secretHash = crypto.createHash('sha256').update(identitySecret + salt).digest('hex');
 
-    await pool.query(
-      'INSERT INTO anonymous_identities (id, secret_hash, salt, created_at, last_seen) VALUES (?, ?, ?, ?, ?)',
-      [identityId, secretHash, salt, now, now]
-    );
-
-    return { success: true, identityId, isNew: true, createdAt: now };
+    try {
+      await pool.query(
+        'INSERT INTO anonymous_identities (id, secret_hash, salt, created_at, last_seen) VALUES (?, ?, ?, ?, ?)',
+        [identityId, secretHash, salt, now, now]
+      );
+      return { success: true, identityId, isNew: true, createdAt: now };
+    } catch (insertErr) {
+      // Handle concurrent first-mount race condition cleanly
+      if (insertErr.code === 'ER_DUP_ENTRY') {
+        const [retryRows] = await pool.query(
+          'SELECT id, secret_hash, salt, created_at FROM anonymous_identities WHERE id = ?',
+          [identityId]
+        );
+        if (retryRows && retryRows.length > 0) {
+          const rec = retryRows[0];
+          const cand = crypto.createHash('sha256').update(identitySecret + rec.salt).digest('hex');
+          const bA = Buffer.from(cand, 'utf8');
+          const bB = Buffer.from(rec.secret_hash, 'utf8');
+          if (bA.length === bB.length && crypto.timingSafeEqual(bA, bB)) {
+            return { success: true, identityId, isNew: false, createdAt: Number(rec.created_at) };
+          }
+          return { success: false, error: 'Unauthorized: Invalid identity secret' };
+        }
+      }
+      throw insertErr;
+    }
   }
 }
 
@@ -1599,7 +1661,8 @@ export async function deleteMyEchoPost(identityId, echoId) {
  */
 export async function getMyEchoBookmarks(identityId) {
   const [rows] = await pool.query(
-    `SELECT e.id, e.name, e.category, e.message, e.image, e.likes, e.shares, e.themeId, e.timestamp, e.reported, b.created_at as savedAt
+    `SELECT e.id, e.name, e.category, e.message, e.image, e.likes, e.shares, e.themeId, e.timestamp, e.reported, b.created_at as savedAt,
+            (SELECT COUNT(*) FROM comments c WHERE c.echo_id = e.id AND c.is_hidden = 0) as commentsCount
      FROM bookmarks b
      JOIN echoes e ON b.echo_id = e.id
      WHERE b.identity_id = ? AND e.reported = 0
@@ -1615,6 +1678,7 @@ export async function getMyEchoBookmarks(identityId) {
     image: r.image || '',
     likes: r.likes || 0,
     shares: r.shares || 0,
+    commentsCount: Number(r.commentsCount || 0),
     themeId: r.themeId,
     timestamp: Number(r.timestamp),
     savedAt: Number(r.savedAt)
@@ -1659,33 +1723,60 @@ export async function getMyEchoComments(identityId, { page = 1, limit = 50 } = {
   const offset = (pageNum - 1) * limitNum;
 
   const [comments] = await pool.query(
-    `SELECT c.id, c.echo_id, c.text, c.timestamp, c.parent_id,
+    `SELECT c.id, c.echo_id, c.text, c.timestamp, c.parent_id, c.is_warmth, c.gif_url,
             e.name as echoRecipient, e.message as echoSnippet, e.category as echoCategory, e.themeId as echoThemeId
      FROM comments c
      LEFT JOIN echoes e ON c.echo_id = e.id
-     WHERE c.author_id = ?
+     WHERE c.author_id = ? AND COALESCE(c.is_deleted, 0) = 0
      ORDER BY c.timestamp DESC
      LIMIT ? OFFSET ?`,
     [identityId, limitNum, offset]
   );
 
-  const [totalRow] = await pool.query('SELECT COUNT(*) as total FROM comments WHERE author_id = ?', [identityId]);
+  const commentIds = comments.map(c => c.id);
+  const rxMap = {};
+  if (commentIds.length > 0) {
+    const [rxRows] = await pool.query(
+      `SELECT comment_id, reaction_type, COUNT(*) as count
+       FROM comment_reactions
+       WHERE comment_id IN (?)
+       GROUP BY comment_id, reaction_type`,
+      [commentIds]
+    ).catch(() => [[]]);
+    for (const r of rxRows) {
+      if (!rxMap[r.comment_id]) rxMap[r.comment_id] = { total: 0, breakdown: {} };
+      rxMap[r.comment_id].breakdown[r.reaction_type] = Number(r.count);
+      rxMap[r.comment_id].total += Number(r.count);
+    }
+  }
+
+  const [totalRow] = await pool.query(
+    'SELECT COUNT(*) as total FROM comments WHERE author_id = ? AND COALESCE(is_deleted, 0) = 0',
+    [identityId]
+  );
 
   return {
     page: pageNum,
     limit: limitNum,
     total: Number(totalRow[0]?.total || 0),
-    items: comments.map(c => ({
-      id: c.id,
-      echoId: c.echo_id,
-      text: c.text,
-      timestamp: Number(c.timestamp),
-      parentId: c.parent_id,
-      echoRecipient: c.echoRecipient || 'The Sanctuary',
-      echoSnippet: c.echoSnippet ? c.echoSnippet.slice(0, 100) : '',
-      echoCategory: c.echoCategory || 'all',
-      echoThemeId: c.echoThemeId || 'amber-nostalgia'
-    }))
+    items: comments.map(c => {
+      const rx = rxMap[c.id] || { total: 0, breakdown: {} };
+      return {
+        id: c.id,
+        echoId: c.echo_id,
+        text: c.text,
+        timestamp: Number(c.timestamp),
+        parentId: c.parent_id,
+        isWarmth: Boolean(c.is_warmth),
+        gifUrl: c.gif_url || null,
+        reactionsCount: rx.total,
+        reactionBreakdown: rx.breakdown,
+        echoRecipient: c.echoRecipient || 'The Sanctuary',
+        echoSnippet: c.echoSnippet ? c.echoSnippet.slice(0, 100) : '',
+        echoCategory: c.echoCategory || 'all',
+        echoThemeId: c.echoThemeId || 'amber-nostalgia'
+      };
+    })
   };
 }
 
@@ -1784,6 +1875,646 @@ export async function markMyEchoNotificationsRead(identityId, notificationIds = 
   }
   return { success: true };
 }
+
+// -------------------------------------------------------------
+// MY ECHO SOCIAL PROFILE, EMOTIONAL JOURNEY & ECHO MOMENTS
+// -------------------------------------------------------------
+
+const POETIC_NAMES = [
+  'Midnight Soul', 'Silent Wanderer', 'Velvet Rain', 'Lost in Words',
+  'Quiet Lantern', 'Distant Horizon', 'Paper Moon', 'Stardust Echo',
+  'Amber Twilight', 'Soft Ember', 'Ocean Whisper', 'Gentle Horizon'
+];
+
+const AVATAR_THEMES_LIST = ['midnight', 'starlight', 'ocean', 'ember', 'moonlight', 'dream', 'aurora', 'solitude'];
+const AVATAR_PATTERNS_LIST = ['orb', 'crescent', 'prism', 'wave', 'lotus', 'constellation', 'flame', 'halo'];
+const PROFILE_MOODS_LIST = [
+  'Reflective', 'Melancholic', 'Hopeful', 'Nostalgic',
+  'Peaceful', 'Longing', 'Grateful', 'Dreaming', 'Healing'
+];
+const RESERVED_USERNAMES = new Set([
+  'admin', 'administrator', 'guardian', 'echoes', 'support', 'help',
+  'root', 'system', 'null', 'undefined', 'api', 'profile', 'profiles',
+  'moderator', 'mod', 'staff', 'official', 'security', 'anonymous'
+]);
+
+const VALID_MOMENT_TYPES = [
+  "Today's Mood", 'A Thought', 'A Memory', 'A Whisper', 'A Small Victory', 'A Message to the World'
+];
+const VALID_MOMENT_ANIMATIONS = ['none', 'float', 'pulse', 'rain', 'stardust'];
+
+function sanitizeProfileText(str, maxLen = 160) {
+  if (typeof str !== 'string') return '';
+  return str
+    .replace(/[<>]/g, '')
+    .replace(/\r?\n+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function normalizeUsernameInput(raw) {
+  if (typeof raw !== 'string') return '';
+  return raw.trim().replace(/^@+/, '').toLowerCase();
+}
+
+function hashSeedInt(str) {
+  let h = 0;
+  for (let i = 0; i < str.length; i++) {
+    h = ((h << 5) - h) + str.charCodeAt(i);
+    h |= 0;
+  }
+  return Math.abs(h);
+}
+
+/**
+ * Ensure an anonymous profile record exists for an identity_id.
+ * Auto-provisions a poetic anonymous identity with zero PII.
+ */
+export async function ensureProfileForIdentity(identityId) {
+  const [rows] = await pool.query(
+    'SELECT * FROM anonymous_profiles WHERE identity_id = ?',
+    [identityId]
+  );
+
+  if (rows && rows.length > 0) {
+    return rows[0];
+  }
+
+  const seed = hashSeedInt(identityId);
+  const displayName = POETIC_NAMES[seed % POETIC_NAMES.length];
+  const avatarTheme = AVATAR_THEMES_LIST[seed % AVATAR_THEMES_LIST.length];
+  const avatarPattern = AVATAR_PATTERNS_LIST[(seed >> 3) % AVATAR_PATTERNS_LIST.length];
+  const baseSlug = displayName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  const now = Date.now();
+
+  let chosenUsername = `${baseSlug}_${(seed % 9000) + 1000}`.slice(0, 24);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const [dup] = await pool.query('SELECT identity_id FROM anonymous_profiles WHERE username = ?', [chosenUsername]);
+    if (!dup || dup.length === 0) break;
+    chosenUsername = `${baseSlug}_${Math.floor(1000 + Math.random() * 90000)}`.slice(0, 24);
+  }
+
+  await pool.query(
+    `INSERT INTO anonymous_profiles (
+       identity_id, display_name, username, bio, quote, mood,
+       avatar_theme, avatar_pattern, avatar_accent,
+       is_public, allow_sharing, allow_moments,
+       username_changes_count, last_username_change_at, updated_at, created_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 1, 0, 0, ?, ?)
+     ON DUPLICATE KEY UPDATE updated_at = updated_at`,
+    [
+      identityId,
+      displayName,
+      chosenUsername,
+      'Carrying quiet thoughts into the night.',
+      '',
+      'Reflective',
+      avatarTheme,
+      avatarPattern,
+      '#FF704F',
+      now,
+      now
+    ]
+  );
+
+  const [created] = await pool.query(
+    'SELECT * FROM anonymous_profiles WHERE identity_id = ?',
+    [identityId]
+  );
+  return created[0];
+}
+
+function formatProfileRow(row, includeChangeLimits = false) {
+  if (!row) return null;
+  const obj = {
+    displayName: row.display_name,
+    username: row.username,
+    bio: row.bio || '',
+    quote: row.quote || '',
+    mood: row.mood || 'Reflective',
+    avatarTheme: row.avatar_theme || 'midnight',
+    avatarPattern: row.avatar_pattern || 'orb',
+    avatarAccent: row.avatar_accent || '#FF704F',
+    isPublic: Boolean(row.is_public),
+    allowSharing: Boolean(row.allow_sharing),
+    allowMoments: Boolean(row.allow_moments),
+    memberSince: Number(row.created_at),
+    updatedAt: Number(row.updated_at)
+  };
+  if (includeChangeLimits) {
+    obj.usernameChangesCount = Number(row.username_changes_count || 0);
+    obj.lastUsernameChangeAt = Number(row.last_username_change_at || 0);
+  }
+  return obj;
+}
+
+/**
+ * Compute authentic social stats, Story Behind This Soul, and Emotional Journey from real DB records.
+ */
+async function computeSoulJourneyAndStats(identityId, { publicOnly = false } = {}) {
+  const echoWhere = publicOnly ? 'author_id = ? AND reported = 0' : 'author_id = ?';
+  const [userEchoes] = await pool.query(
+    `SELECT id, category, themeId, likes, shares, timestamp, message, name
+     FROM echoes
+     WHERE ${echoWhere}
+     ORDER BY timestamp DESC`,
+    [identityId]
+  );
+
+  const echoesCount = userEchoes.length;
+  const echoIds = userEchoes.map(e => e.id);
+
+  // Reflections written by user (only active, non-deleted, non-hidden)
+  const [refRow] = await pool.query(
+    'SELECT COUNT(*) as cnt FROM comments WHERE author_id = ? AND COALESCE(is_deleted, 0) = 0 AND is_hidden = 0',
+    [identityId]
+  );
+  const reflectionsCount = Number(refRow[0]?.cnt || 0);
+
+  // Sum likes + shares on user's echoes
+  let totalLikesReceived = 0;
+  let totalSharesReceived = 0;
+  for (const e of userEchoes) {
+    totalLikesReceived += Number(e.likes || 0);
+    totalSharesReceived += Number(e.shares || 0);
+  }
+
+  // Count comments from strangers on user's echoes
+  let commentsReceived = 0;
+  if (echoIds.length > 0) {
+    const [cr] = await pool.query(
+      `SELECT COUNT(*) as cnt FROM comments
+       WHERE echo_id IN (?) AND (author_id IS NULL OR author_id != ?) AND COALESCE(is_deleted, 0) = 0 AND is_hidden = 0`,
+      [echoIds, identityId]
+    );
+    commentsReceived = Number(cr[0]?.cnt || 0);
+  }
+
+  // Count reactions received on user's comments
+  let commentReactionsReceived = 0;
+  const [rxRecRow] = await pool.query(
+    `SELECT COUNT(*) as cnt FROM comment_reactions cr
+     JOIN comments c ON cr.comment_id = c.id
+     WHERE c.author_id = ? AND cr.identity_id != ?`,
+    [identityId, identityId]
+  ).catch(() => [[{ cnt: 0 }]]);
+  commentReactionsReceived = Number(rxRecRow[0]?.cnt || 0);
+
+  const connectionsCount = totalLikesReceived + totalSharesReceived + commentsReceived + commentReactionsReceived;
+
+  // Bookmarks & unread notifications (private only)
+  let bookmarksCount = 0;
+  let unreadNotifications = 0;
+  if (!publicOnly) {
+    const [bmRow] = await pool.query('SELECT COUNT(*) as cnt FROM bookmarks WHERE identity_id = ?', [identityId]);
+    bookmarksCount = Number(bmRow[0]?.cnt || 0);
+    const [notifRow] = await pool.query(
+      'SELECT COUNT(*) as cnt FROM notifications WHERE recipient_id = ? AND is_read = 0',
+      [identityId]
+    );
+    unreadNotifications = Number(notifRow[0]?.cnt || 0);
+  }
+
+  // Story & Journey calculations strictly from real data
+  const catCounts = {};
+  const themeCounts = {};
+  const now = Date.now();
+  const monthAgo = now - 30 * 24 * 60 * 60 * 1000;
+  let echoesThisMonth = 0;
+
+  for (const e of userEchoes) {
+    if (e.category) catCounts[e.category] = (catCounts[e.category] || 0) + 1;
+    if (e.themeId) themeCounts[e.themeId] = (themeCounts[e.themeId] || 0) + 1;
+    if (Number(e.timestamp) >= monthAgo) echoesThisMonth++;
+  }
+
+  const topCategoryEntry = Object.entries(catCounts).sort((a, b) => b[1] - a[1])[0] || null;
+  const topThemeEntry = Object.entries(themeCounts).sort((a, b) => b[1] - a[1])[0] || null;
+
+  // Weekly & 14-day activity buckets (echoes + reflections combined for personal, echoes only for public)
+  const [userCommentTimes] = publicOnly
+    ? [[]]
+    : await pool.query(
+        'SELECT timestamp FROM comments WHERE author_id = ? AND COALESCE(is_deleted, 0) = 0 AND timestamp >= ?',
+        [identityId, now - 14 * 24 * 60 * 60 * 1000]
+      );
+
+  const dayMap = {};
+  for (let d = 13; d >= 0; d--) {
+    const dt = new Date(now - d * 24 * 60 * 60 * 1000);
+    const key = dt.toISOString().slice(0, 10);
+    dayMap[key] = { date: key, label: dt.toLocaleDateString('en-US', { weekday: 'short' }).slice(0, 1), echoes: 0, reflections: 0, total: 0 };
+  }
+
+  for (const e of userEchoes) {
+    const k = new Date(Number(e.timestamp)).toISOString().slice(0, 10);
+    if (dayMap[k]) {
+      dayMap[k].echoes++;
+      dayMap[k].total++;
+    }
+  }
+  for (const c of userCommentTimes) {
+    const k = new Date(Number(c.timestamp)).toISOString().slice(0, 10);
+    if (dayMap[k]) {
+      dayMap[k].reflections++;
+      dayMap[k].total++;
+    }
+  }
+
+  const dailyActivity = Object.values(dayMap);
+  const echoesThisWeek = dailyActivity.slice(-7).reduce((sum, d) => sum + d.echoes, 0);
+  const reflectionsThisWeek = dailyActivity.slice(-7).reduce((sum, d) => sum + d.reflections, 0);
+
+  const timelineEchoes = userEchoes.slice(0, 6).map(e => ({
+    id: e.id,
+    name: e.name || 'To: The Universe',
+    category: e.category,
+    themeId: e.themeId,
+    snippet: (e.message || '').slice(0, 110),
+    timestamp: Number(e.timestamp),
+    likes: Number(e.likes || 0)
+  }));
+
+  return {
+    stats: {
+      echoes: echoesCount,
+      reflections: reflectionsCount,
+      connections: connectionsCount,
+      likesReceived: totalLikesReceived,
+      sharesReceived: totalSharesReceived,
+      repliesReceived: commentsReceived,
+      bookmarks: bookmarksCount,
+      unreadNotifications
+    },
+    journey: {
+      echoesThisMonth,
+      echoesThisWeek,
+      reflectionsThisWeek,
+      topCategory: topCategoryEntry ? { id: topCategoryEntry[0], count: topCategoryEntry[1] } : null,
+      topTheme: topThemeEntry ? { id: topThemeEntry[0], count: topThemeEntry[1] } : null,
+      categoryBreakdown: catCounts,
+      dailyActivity,
+      timelineEchoes
+    }
+  };
+}
+
+/**
+ * Check if a username is valid and available
+ */
+export async function checkUsernameAvailability(rawUsername, excludeIdentityId = null) {
+  const username = normalizeUsernameInput(rawUsername);
+  if (!username || username.length < 3 || username.length > 24) {
+    return { available: false, valid: false, error: 'Username must be 3–24 characters.' };
+  }
+  if (!/^[a-z0-9_]+$/.test(username)) {
+    return { available: false, valid: false, error: 'Only lowercase letters, numbers, and underscores (_) allowed.' };
+  }
+  if (RESERVED_USERNAMES.has(username)) {
+    return { available: false, valid: false, error: 'This username is reserved for the sanctuary.' };
+  }
+
+  const [rows] = await pool.query(
+    'SELECT identity_id FROM anonymous_profiles WHERE username = ?',
+    [username]
+  );
+  if (rows && rows.length > 0 && rows[0].identity_id !== excludeIdentityId) {
+    return { available: false, valid: true, error: 'This @username is already claimed by another soul.' };
+  }
+
+  return { available: true, valid: true, username };
+}
+
+/**
+ * Get authenticated user's full profile bundle (profile, real stats, moments, journey)
+ */
+export async function getMyEchoProfileBundle(identityId) {
+  const profileRow = await ensureProfileForIdentity(identityId);
+  const { stats, journey } = await computeSoulJourneyAndStats(identityId, { publicOnly: false });
+  const moments = await getMyEchoMoments(identityId);
+
+  return {
+    profile: formatProfileRow(profileRow, true),
+    stats,
+    journey,
+    moments
+  };
+}
+
+/**
+ * Update authenticated user's profile with strict validation & rate limiting
+ */
+export async function updateMyEchoProfile(identityId, payload = {}) {
+  const currentRow = await ensureProfileForIdentity(identityId);
+  const now = Date.now();
+
+  const nextDisplayName = payload.displayName !== undefined
+    ? sanitizeProfileText(payload.displayName, 40)
+    : currentRow.display_name;
+
+  if (!nextDisplayName || nextDisplayName.length < 2) {
+    return { success: false, status: 400, error: 'Display name must be at least 2 characters.' };
+  }
+
+  let nextUsername = currentRow.username;
+  let nextChangesCount = Number(currentRow.username_changes_count || 0);
+  let nextLastChangeAt = Number(currentRow.last_username_change_at || 0);
+
+  if (payload.username !== undefined) {
+    const normalized = normalizeUsernameInput(payload.username);
+    if (normalized !== currentRow.username) {
+      const check = await checkUsernameAvailability(normalized, identityId);
+      if (!check.valid) {
+        return { success: false, status: 400, error: check.error };
+      }
+      if (!check.available) {
+        return { success: false, status: 409, error: check.error };
+      }
+      // Reasonable username change limit: max 3 changes within any 24h rolling window
+      const dayAgo = now - 24 * 60 * 60 * 1000;
+      if (nextLastChangeAt > dayAgo && nextChangesCount >= 3) {
+        return {
+          success: false,
+          status: 429,
+          error: 'Username change limit reached (3 changes per 24h). Please rest awhile before changing again.'
+        };
+      }
+      nextChangesCount = nextLastChangeAt > dayAgo ? nextChangesCount + 1 : 1;
+      nextLastChangeAt = now;
+      nextUsername = normalized;
+    }
+  }
+
+  const nextBio = payload.bio !== undefined ? sanitizeProfileText(payload.bio, 180) : (currentRow.bio || '');
+  const nextQuote = payload.quote !== undefined ? sanitizeProfileText(payload.quote, 160) : (currentRow.quote || '');
+  const nextMood = payload.mood !== undefined && PROFILE_MOODS_LIST.includes(payload.mood)
+    ? payload.mood
+    : (currentRow.mood || 'Reflective');
+  const nextAvatarTheme = payload.avatarTheme !== undefined && AVATAR_THEMES_LIST.includes(payload.avatarTheme)
+    ? payload.avatarTheme
+    : (currentRow.avatar_theme || 'midnight');
+  const nextAvatarPattern = payload.avatarPattern !== undefined && AVATAR_PATTERNS_LIST.includes(payload.avatarPattern)
+    ? payload.avatarPattern
+    : (currentRow.avatar_pattern || 'orb');
+
+  let nextAccent = currentRow.avatar_accent || '#FF704F';
+  if (typeof payload.avatarAccent === 'string' && /^#[0-9a-fA-F]{6}$/.test(payload.avatarAccent.trim())) {
+    nextAccent = payload.avatarAccent.trim();
+  }
+
+  const nextIsPublic = payload.isPublic !== undefined ? (payload.isPublic ? 1 : 0) : currentRow.is_public;
+  const nextAllowSharing = payload.allowSharing !== undefined ? (payload.allowSharing ? 1 : 0) : currentRow.allow_sharing;
+  const nextAllowMoments = payload.allowMoments !== undefined ? (payload.allowMoments ? 1 : 0) : currentRow.allow_moments;
+
+  await pool.query(
+    `UPDATE anonymous_profiles
+     SET display_name = ?, username = ?, bio = ?, quote = ?, mood = ?,
+         avatar_theme = ?, avatar_pattern = ?, avatar_accent = ?,
+         is_public = ?, allow_sharing = ?, allow_moments = ?,
+         username_changes_count = ?, last_username_change_at = ?, updated_at = ?
+     WHERE identity_id = ?`,
+    [
+      nextDisplayName, nextUsername, nextBio, nextQuote, nextMood,
+      nextAvatarTheme, nextAvatarPattern, nextAccent,
+      nextIsPublic, nextAllowSharing, nextAllowMoments,
+      nextChangesCount, nextLastChangeAt, now,
+      identityId
+    ]
+  );
+
+  const [updated] = await pool.query('SELECT * FROM anonymous_profiles WHERE identity_id = ?', [identityId]);
+  return { success: true, profile: formatProfileRow(updated[0], true) };
+}
+
+/**
+ * Get public profile by @username (Zero private info, obeys privacy controls strictly)
+ */
+export async function getPublicProfileByUsername(rawUsername) {
+  const username = normalizeUsernameInput(rawUsername);
+  if (!username) return { found: false };
+
+  const [rows] = await pool.query('SELECT * FROM anonymous_profiles WHERE username = ?', [username]);
+  if (!rows || rows.length === 0) {
+    return { found: false };
+  }
+
+  const row = rows[0];
+  const safeMinimalHeader = {
+    displayName: row.display_name,
+    username: row.username,
+    avatarTheme: row.avatar_theme || 'midnight',
+    avatarPattern: row.avatar_pattern || 'orb',
+    avatarAccent: row.avatar_accent || '#FF704F'
+  };
+
+  if (!row.allow_sharing) {
+    return {
+      found: true,
+      restricted: true,
+      reason: 'sharing_disabled',
+      profile: safeMinimalHeader
+    };
+  }
+
+  if (!row.is_public) {
+    return {
+      found: true,
+      restricted: true,
+      reason: 'private_profile',
+      profile: {
+        ...safeMinimalHeader,
+        mood: row.mood || 'Reflective',
+        memberSince: Number(row.created_at)
+      }
+    };
+  }
+
+  const identityId = row.identity_id;
+  const { stats, journey } = await computeSoulJourneyAndStats(identityId, { publicOnly: true });
+
+  // Fetch public Echoes only (never reported, never Saved Echoes, never author_id!)
+  const [posts] = await pool.query(
+    `SELECT e.id, e.name, e.category, e.message, e.image, e.likes, e.shares, e.themeId, e.timestamp,
+            (SELECT COUNT(*) FROM comments c WHERE c.echo_id = e.id AND c.is_hidden = 0 AND COALESCE(c.is_deleted, 0) = 0) as commentsCount
+     FROM echoes e
+     WHERE e.author_id = ? AND e.reported = 0
+     ORDER BY e.timestamp DESC
+     LIMIT 50`,
+    [identityId]
+  );
+
+  // Fetch public active Echo Moments if enabled
+  let moments = [];
+  if (row.allow_moments) {
+    const now = Date.now();
+    const [mRows] = await pool.query(
+      `SELECT id, moment_type, text, gradient_id, mood_icon, animation_style, created_at, expires_at
+       FROM echo_moments
+       WHERE identity_id = ? AND is_public = 1 AND expires_at > ?
+       ORDER BY created_at DESC`,
+      [identityId, now]
+    );
+    moments = mRows.map(m => ({
+      id: m.id,
+      momentType: m.moment_type,
+      text: m.text,
+      gradientId: m.gradient_id,
+      moodIcon: m.mood_icon,
+      animationStyle: m.animation_style,
+      isPublic: true,
+      createdAt: Number(m.created_at),
+      expiresAt: Number(m.expires_at)
+    }));
+  }
+
+  return {
+    found: true,
+    restricted: false,
+    profile: {
+      displayName: row.display_name,
+      username: row.username,
+      bio: row.bio || '',
+      quote: row.quote || '',
+      mood: row.mood || 'Reflective',
+      avatarTheme: row.avatar_theme || 'midnight',
+      avatarPattern: row.avatar_pattern || 'orb',
+      avatarAccent: row.avatar_accent || '#FF704F',
+      allowMoments: Boolean(row.allow_moments),
+      memberSince: Number(row.created_at)
+    },
+    stats: {
+      echoes: stats.echoes,
+      reflections: stats.reflections,
+      connections: stats.connections
+    },
+    journey: {
+      echoesThisMonth: journey.echoesThisMonth,
+      topCategory: journey.topCategory,
+      topTheme: journey.topTheme,
+      timelineEchoes: journey.timelineEchoes
+    },
+    moments,
+    echoes: posts.map(p => ({
+      id: p.id,
+      name: p.name,
+      category: p.category,
+      message: p.message,
+      image: p.image || '',
+      likes: Number(p.likes || 0),
+      shares: Number(p.shares || 0),
+      commentsCount: Number(p.commentsCount || 0),
+      themeId: p.themeId,
+      timestamp: Number(p.timestamp)
+    }))
+  };
+}
+
+/**
+ * Get active (non-expired) Echo Moments for authenticated owner
+ */
+export async function getMyEchoMoments(identityId) {
+  const now = Date.now();
+  // Prune expired moments opportunistically
+  await pool.query('DELETE FROM echo_moments WHERE expires_at <= ?', [now]).catch(() => {});
+
+  const [rows] = await pool.query(
+    `SELECT id, moment_type, text, gradient_id, mood_icon, animation_style, is_public, created_at, expires_at
+     FROM echo_moments
+     WHERE identity_id = ? AND expires_at > ?
+     ORDER BY created_at DESC`,
+    [identityId, now]
+  );
+
+  return rows.map(m => ({
+    id: m.id,
+    momentType: m.moment_type,
+    text: m.text,
+    gradientId: m.gradient_id,
+    moodIcon: m.mood_icon,
+    animationStyle: m.animation_style,
+    isPublic: Boolean(m.is_public),
+    createdAt: Number(m.created_at),
+    expiresAt: Number(m.expires_at)
+  }));
+}
+
+/**
+ * Create a new 24-hour Echo Moment
+ */
+export async function createEchoMoment(identityId, payload = {}) {
+  const text = sanitizeProfileText(payload.text || '', 280);
+  if (!text) {
+    return { success: false, status: 400, error: 'Please write a short moment before sharing.' };
+  }
+
+  const momentType = VALID_MOMENT_TYPES.includes(payload.momentType) ? payload.momentType : 'A Thought';
+  const gradientId = AVATAR_THEMES_LIST.includes(payload.gradientId) ? payload.gradientId : 'midnight';
+  const animationStyle = VALID_MOMENT_ANIMATIONS.includes(payload.animationStyle) ? payload.animationStyle : 'float';
+  const moodIcon = typeof payload.moodIcon === 'string' ? payload.moodIcon.trim().slice(0, 8) || '🌙' : '🌙';
+  const isPublic = payload.isPublic !== undefined ? (payload.isPublic ? 1 : 0) : 1;
+
+  const now = Date.now();
+  const expiresAt = now + 24 * 60 * 60 * 1000;
+  const id = `moment-${now}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+  await pool.query(
+    `INSERT INTO echo_moments (id, identity_id, moment_type, text, gradient_id, mood_icon, animation_style, is_public, created_at, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [id, identityId, momentType, text, gradientId, moodIcon, animationStyle, isPublic, now, expiresAt]
+  );
+
+  return {
+    success: true,
+    moment: {
+      id,
+      momentType,
+      text,
+      gradientId,
+      moodIcon,
+      animationStyle,
+      isPublic: Boolean(isPublic),
+      createdAt: now,
+      expiresAt
+    }
+  };
+}
+
+/**
+ * Delete an Echo Moment strictly verified for its author (403 on unauthorized)
+ */
+export async function deleteEchoMomentByOwner(identityId, momentId) {
+  const [rows] = await pool.query('SELECT identity_id FROM echo_moments WHERE id = ?', [momentId]);
+  if (!rows || rows.length === 0) {
+    return { success: false, notFound: true, error: 'Echo Moment not found' };
+  }
+  if (rows[0].identity_id !== identityId) {
+    return { success: false, unauthorized: true, error: 'Forbidden: Only the creator can delete this Moment' };
+  }
+  await pool.query('DELETE FROM echo_moments WHERE id = ? AND identity_id = ?', [momentId, identityId]);
+  return { success: true, id: momentId };
+}
+
+/**
+ * Securely regenerate identity secret while preserving published Echoes, profile, and history.
+ * Invalidates the previous recovery key immediately.
+ */
+export async function regenerateIdentitySecret(identityId) {
+  const newSecret = crypto.randomBytes(24).toString('hex');
+  const salt = crypto.randomBytes(16).toString('hex');
+  const secretHash = crypto.createHash('sha256').update(newSecret + salt).digest('hex');
+
+  const [result] = await pool.query(
+    'UPDATE anonymous_identities SET secret_hash = ?, salt = ?, last_seen = ? WHERE id = ?',
+    [secretHash, salt, Date.now(), identityId]
+  );
+
+  if (!result || result.affectedRows === 0) {
+    return { success: false, error: 'Identity not found' };
+  }
+
+  return { success: true, identityId, identitySecret: newSecret };
+}
+
 
 
 

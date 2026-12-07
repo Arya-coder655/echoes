@@ -28,6 +28,14 @@ function copyRecursive(src, dest) {
 
 copyRecursive(distDir, tempDir);
 
+// Enable clean SPA deep links (e.g. /echoes/profile/@username) on GitHub Pages
+try {
+  fs.copyFileSync(path.join(distDir, 'index.html'), path.join(tempDir, '404.html'));
+  console.log('✓ Added 404.html SPA fallback for /profile/@username routes');
+} catch (err) {
+  console.warn('Warning creating 404.html fallback:', err.message);
+}
+
 const run = (cmd, cwd = tempDir) => {
   return execSync(cmd, { cwd, stdio: 'inherit' });
 };

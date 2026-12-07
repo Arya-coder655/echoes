@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Flame, 
   Plus, 
@@ -9,6 +9,8 @@ import {
   Smartphone,
   User
 } from 'lucide-react';
+import SoulAvatar from './SoulAvatar';
+import { getCachedLocalProfile } from '../utils/api';
 
 function Navbar({
   onSelectCategory,
@@ -28,6 +30,16 @@ function Navbar({
   onOpenInstall
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [cachedProfile, setCachedProfile] = useState(() => getCachedLocalProfile());
+
+  useEffect(() => {
+    const onUpdated = (e) => {
+      if (e?.detail) setCachedProfile(e.detail);
+      else setCachedProfile(getCachedLocalProfile());
+    };
+    window.addEventListener('echoes-profile-updated', onUpdated);
+    return () => window.removeEventListener('echoes-profile-updated', onUpdated);
+  }, []);
 
   const handleBrandClick = () => {
     onSelectCategory?.('all');
@@ -104,12 +116,21 @@ function Navbar({
               type="button"
               onClick={onOpenMyEcho}
               className="my-echo-nav-btn"
-              title="My Echo — Your Personal Anonymous Sanctuary"
+              title={cachedProfile ? `My Echo — @${cachedProfile.username}` : 'My Echo — Your Personal Anonymous Sanctuary'}
               aria-label="My Echo"
             >
-              <div className="my-echo-nav-avatar">
-                <User size={15} className="my-echo-nav-user-icon" />
-              </div>
+              {cachedProfile ? (
+                <SoulAvatar
+                  themeId={cachedProfile.avatarTheme}
+                  patternId={cachedProfile.avatarPattern}
+                  accent={cachedProfile.avatarAccent}
+                  size="xs"
+                />
+              ) : (
+                <div className="my-echo-nav-avatar">
+                  <User size={15} className="my-echo-nav-user-icon" />
+                </div>
+              )}
               <span className="my-echo-nav-text">My Echo</span>
               {unreadNotifs > 0 && (
                 <span className="my-echo-nav-badge" title={`${unreadNotifs} unread notifications`}>

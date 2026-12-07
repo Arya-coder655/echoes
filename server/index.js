@@ -46,7 +46,15 @@ import {
   getCommentsForEcho,
   getAdminCommentsWithReports,
   dismissCommentReports,
-  toggleCommentVisibility
+  toggleCommentVisibility,
+  getMyEchoProfileBundle,
+  updateMyEchoProfile,
+  checkUsernameAvailability,
+  getPublicProfileByUsername,
+  getMyEchoMoments,
+  createEchoMoment,
+  deleteEchoMomentByOwner,
+  regenerateIdentitySecret
 } from './db.js';
 import {
   whisperRateLimiter,
@@ -904,6 +912,133 @@ app.post('/api/my-echo/notifications/read', requireAnonymousAuth, async (req, re
   } catch (err) {
     console.error('Error marking notifications read:', err);
     res.status(500).json({ success: false, error: 'Failed to update notification state' });
+  }
+});
+
+// -------------------------------------------------------------
+// MY ECHO SOCIAL PROFILE, JOURNEY, ECHO MOMENTS & PUBLIC PROFILES
+// -------------------------------------------------------------
+
+/**
+ * Get authenticated user's full social profile, real stats, journey, and Echo Moments
+ */
+app.get('/api/my-echo/profile', requireAnonymousAuth, async (req, res) => {
+  try {
+    const bundle = await getMyEchoProfileBundle(req.anonymousIdentity.id);
+    res.json({ success: true, ...bundle });
+  } catch (err) {
+    console.error('Error fetching My Echo profile:', err);
+    res.status(500).json({ success: false, error: 'Failed to load profile' });
+  }
+});
+
+/**
+ * Update authenticated user's anonymous social profile & privacy settings
+ */
+app.patch('/api/my-echo/profile', requireAnonymousAuth, async (req, res) => {
+  try {
+    const result = await updateMyEchoProfile(req.anonymousIdentity.id, req.body || {});
+    if (!result.success) {
+      return res.status(result.status || 400).json({ success: false, error: result.error });
+    }
+    res.json(result);
+  } catch (err) {
+    console.error('Error updating profile:', err);
+    res.status(500).json({ success: false, error: 'Failed to update profile' });
+  }
+});
+
+/**
+ * Check username validity and availability
+ */
+app.get('/api/my-echo/username-check', requireAnonymousAuth, async (req, res) => {
+  try {
+    const { username = '' } = req.query;
+    const result = await checkUsernameAvailability(String(username), req.anonymousIdentity.id);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    console.error('Error checking username:', err);
+    res.status(500).json({ success: false, available: false, error: 'Failed to verify username' });
+  }
+});
+
+/**
+ * Regenerate identity secret securely while keeping profile & content
+ */
+app.post('/api/my-echo/identity/regenerate', requireAnonymousAuth, async (req, res) => {
+  try {
+    const result = await regenerateIdentitySecret(req.anonymousIdentity.id);
+    if (!result.success) {
+      return res.status(400).json(result);
+    }
+    res.json(result);
+  } catch (err) {
+    console.error('Error regenerating secret:', err);
+    res.status(500).json({ success: false, error: 'Failed to regenerate recovery credentials' });
+  }
+});
+
+/**
+ * Get active (24h) Echo Moments for authenticated user
+ */
+app.get('/api/my-echo/moments', requireAnonymousAuth, async (req, res) => {
+  try {
+    const items = await getMyEchoMoments(req.anonymousIdentity.id);
+    res.json({ success: true, items });
+  } catch (err) {
+    console.error('Error fetching moments:', err);
+    res.status(500).json({ success: false, error: 'Failed to load Echo Moments' });
+  }
+});
+
+/**
+ * Create a new 24h anonymous Echo Moment
+ */
+app.post('/api/my-echo/moments', requireAnonymousAuth, async (req, res) => {
+  try {
+    const result = await createEchoMoment(req.anonymousIdentity.id, req.body || {});
+    if (!result.success) {
+      return res.status(result.status || 400).json({ success: false, error: result.error });
+    }
+    res.status(201).json(result);
+  } catch (err) {
+    console.error('Error creating Echo Moment:', err);
+    res.status(500).json({ success: false, error: 'Failed to create Echo Moment' });
+  }
+});
+
+/**
+ * Delete an Echo Moment (strictly owner-only)
+ */
+app.delete('/api/my-echo/moments/:id', requireAnonymousAuth, async (req, res) => {
+  try {
+    const result = await deleteEchoMomentByOwner(req.anonymousIdentity.id, req.params.id);
+    if (!result.success) {
+      if (result.notFound) return res.status(404).json(result);
+      if (result.unauthorized) return res.status(403).json(result);
+      return res.status(400).json(result);
+    }
+    res.json(result);
+  } catch (err) {
+    console.error('Error deleting Echo Moment:', err);
+    res.status(500).json({ success: false, error: 'Failed to delete Echo Moment' });
+  }
+});
+
+/**
+ * Public Profile Endpoint: View shared anonymous profile by @username
+ * Strictly obeys is_public, allow_sharing, allow_moments. Never returns private data or UUIDs.
+ */
+app.get('/api/profiles/:username', async (req, res) => {
+  try {
+    const data = await getPublicProfileByUsername(req.params.username);
+    if (!data.found) {
+      return res.status(404).json({ success: false, error: 'Anonymous profile not found.' });
+    }
+    res.json({ success: true, ...data });
+  } catch (err) {
+    console.error('Error fetching public profile:', err);
+    res.status(500).json({ success: false, error: 'Failed to load anonymous profile.' });
   }
 });
 

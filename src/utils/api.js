@@ -574,19 +574,38 @@ export function sendSoulLeave() {
 // Authenticated with anonymous headers, graceful offline fallback
 // -------------------------------------------------------------
 
+let syncPromiseInFlight = null;
+let syncedIdentityKey = null;
+
 export async function syncAnonymousIdentityWithServer() {
-  try {
-    const { identityId, identitySecret } = getAnonymousIdentity();
-    const res = await fetch(`${API_BASE}/my-echo/identity`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identityId, identitySecret })
-    });
-    if (!res.ok) return { success: false };
-    return await res.json();
-  } catch (err) {
-    return { success: false, error: err.message };
+  const { identityId, identitySecret } = getAnonymousIdentity();
+  const cacheKey = `${identityId}:${identitySecret.slice(0, 8)}`;
+  if (syncedIdentityKey === cacheKey) {
+    return { success: true, identityId, cached: true };
   }
+  if (syncPromiseInFlight) {
+    return syncPromiseInFlight;
+  }
+
+  syncPromiseInFlight = (async () => {
+    try {
+      const res = await fetch(`${API_BASE}/my-echo/identity`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identityId, identitySecret })
+      });
+      if (!res.ok) return { success: false };
+      const data = await res.json();
+      if (data.success) syncedIdentityKey = cacheKey;
+      return data;
+    } catch (err) {
+      return { success: false, error: err.message };
+    } finally {
+      syncPromiseInFlight = null;
+    }
+  })();
+
+  return syncPromiseInFlight;
 }
 
 export async function recoverAnonymousIdentity(recoveryKey) {
@@ -603,6 +622,8 @@ export async function recoverAnonymousIdentity(recoveryKey) {
         identitySecret: data.identitySecret,
         createdAt: Date.now()
       }));
+      localStorage.removeItem(STORAGE_KEY_PROFILE_CACHE);
+      syncedIdentityKey = null;
       return { success: true, identityId: data.identityId };
     }
     return { success: false, error: data.error || 'Failed to restore identity' };
@@ -614,7 +635,9 @@ export async function recoverAnonymousIdentity(recoveryKey) {
 export function resetAnonymousIdentity() {
   try {
     localStorage.removeItem(STORAGE_KEY_IDENTITY);
+    localStorage.removeItem(STORAGE_KEY_PROFILE_CACHE);
   } catch {}
+  syncedIdentityKey = null;
   return getAnonymousIdentity();
 }
 
@@ -758,5 +781,165 @@ export async function markMyEchoNotificationsRead(notificationIds = null) {
   } catch (err) {
     return { success: false, error: err.message };
   }
+}
+
+// -------------------------------------------------------------
+// MY ECHO: Social Profile, Emotional Journey & Echo Moments
+// -------------------------------------------------------------
+
+export const STORAGE_KEY_PROFILE_CACHE = 'echoes_my_profile_cache_v1';
+
+export function getCachedLocalProfile() {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_PROFILE_CACHE);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setCachedLocalProfile(profile) {
+  if (typeof window === 'undefined' || !profile) return;
+  try {
+    localStorage.setItem(STORAGE_KEY_PROFILE_CACHE, JSON.stringify(profile));
+    window.dispatchEvent(new CustomEvent('echoes-profile-updated', { detail: profile }));
+  } catch {}
+}
+
+export async function fetchMyEchoProfile() {
+  try {
+    await syncAnonymousIdentityWithServer();
+    const res = await fetch(`${API_BASE}/my-echo/profile`, {
+      headers: getAnonymousAuthHeaders()
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (data.profile) setCachedLocalProfile(data.profile);
+    return data;
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+}
+
+export async function updateMyEchoProfileInDb(updates) {
+  try {
+    const res = await fetch(`${API_BASE}/my-echo/profile`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAnonymousAuthHeaders()
+      },
+      body: JSON.stringify(updates)
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      return { success: false, status: res.status, error: data.error || 'Failed to update profile' };
+    }
+    if (data.profile) setCachedLocalProfile(data.profile);
+    return data;
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+}
+
+export async function checkUsernameAvailabilityInDb(username) {
+  try {
+    const res = await fetch(
+      `${API_BASE}/my-echo/username-check?username=${encodeURIComponent(username)}`,
+      { headers: getAnonymousAuthHeaders() }
+    );
+    return await res.json();
+  } catch (err) {
+    return { success: false, available: false, error: err.message };
+  }
+}
+
+export async function fetchPublicProfile(username) {
+  try {
+    const clean = String(username || '').replace(/^@+/, '').trim();
+    const res = await fetch(`${API_BASE}/profiles/${encodeURIComponent(clean)}`);
+    const data = await res.json();
+    if (!res.ok) {
+      return { success: false, notFound: res.status === 404, error: data.error || 'Profile not found' };
+    }
+    return data;
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+}
+
+export async function fetchMyEchoMoments() {
+  try {
+    const res = await fetch(`${API_BASE}/my-echo/moments`, {
+      headers: getAnonymousAuthHeaders()
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  } catch (err) {
+    return { success: false, error: err.message, items: [] };
+  }
+}
+
+export async function createEchoMomentInDb(momentPayload) {
+  try {
+    const res = await fetch(`${API_BASE}/my-echo/moments`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAnonymousAuthHeaders()
+      },
+      body: JSON.stringify(momentPayload)
+    });
+    const data = await res.json();
+    if (!res.ok) return { success: false, error: data.error || 'Failed to create Echo Moment' };
+    return data;
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+}
+
+export async function deleteEchoMomentInDb(momentId) {
+  try {
+    const res = await fetch(`${API_BASE}/my-echo/moments/${encodeURIComponent(momentId)}`, {
+      method: 'DELETE',
+      headers: getAnonymousAuthHeaders()
+    });
+    const data = await res.json();
+    if (!res.ok) return { success: false, status: res.status, error: data.error || 'Failed to delete moment' };
+    return data;
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+}
+
+export async function regenerateIdentitySecretInDb() {
+  try {
+    const res = await fetch(`${API_BASE}/my-echo/identity/regenerate`, {
+      method: 'POST',
+      headers: getAnonymousAuthHeaders()
+    });
+    const data = await res.json();
+    if (res.ok && data.success && data.identityId && data.identitySecret) {
+      const existing = getAnonymousIdentity();
+      localStorage.setItem(STORAGE_KEY_IDENTITY, JSON.stringify({
+        identityId: data.identityId,
+        identitySecret: data.identitySecret,
+        createdAt: existing?.createdAt || Date.now()
+      }));
+      return { success: true, identityId: data.identityId, identitySecret: data.identitySecret };
+    }
+    return { success: false, error: data.error || 'Could not regenerate recovery key' };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+}
+
+export function buildPublicProfileUrl(username) {
+  if (typeof window === 'undefined' || !username) return '';
+  const clean = String(username).replace(/^@+/, '').trim();
+  const basePath = window.location.pathname.startsWith('/echoes') ? '/echoes/' : '/';
+  return `${window.location.origin}${basePath}profile/@${clean}`;
 }
 

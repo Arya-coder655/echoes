@@ -23,6 +23,7 @@ import {
   sendSoulLeave,
   syncAnonymousIdentityWithServer,
   fetchMyEchoNotifications,
+  fetchMyEchoProfile,
   addMyEchoBookmark,
   removeMyEchoBookmark
 } from './utils/api';
@@ -41,6 +42,7 @@ const ReportModal = lazy(() => import('./components/ReportModal'));
 const AdminDashboardModal = lazy(() => import('./components/AdminDashboardModal'));
 const InstallAppModal = lazy(() => import('./components/InstallAppModal'));
 const MyEchoModal = lazy(() => import('./components/MyEchoModal'));
+const PublicProfileModal = lazy(() => import('./components/PublicProfileModal'));
 
 // Sanctuary Elegant Pure Black Circle Loader Fallback
 function SanctuaryModalFallback() {
@@ -117,6 +119,14 @@ export default function App() {
   const [adminOpen, setAdminOpen] = useState(false);
   const [reportEchoTarget, setReportEchoTarget] = useState(null);
   const [myEchoOpen, setMyEchoOpen] = useState(false);
+  const [publicProfileUsername, setPublicProfileUsername] = useState(() => {
+    if (typeof window === 'undefined') return null;
+    const pMatch = window.location.pathname.match(/\/profile\/@?([a-zA-Z0-9_.-]+)/);
+    if (pMatch && pMatch[1]) return pMatch[1];
+    const hMatch = window.location.hash.match(/^#\/?profile\/@?([a-zA-Z0-9_.-]+)/);
+    if (hMatch && hMatch[1]) return hMatch[1];
+    return null;
+  });
   const [unreadNotifsCount, setUnreadNotifsCount] = useState(0);
   const [isDbConnected, setIsDbConnected] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
@@ -202,10 +212,12 @@ export default function App() {
     };
   }, [loadDatabaseEchoes]);
 
-  // Synchronize anonymous identity & notification counter
+  // Synchronize anonymous identity, warm profile avatar, & notification counter
   useEffect(() => {
     let isMounted = true;
-    syncAnonymousIdentityWithServer().catch(() => {});
+    syncAnonymousIdentityWithServer()
+      .then(() => fetchMyEchoProfile())
+      .catch(() => {});
 
     async function checkNotifications() {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
@@ -310,16 +322,30 @@ export default function App() {
     };
   }, []);
 
-  // Listen for #admin or #guardian in URL to open Guardian Portal
+  // Listen for #admin, #guardian, or /profile/@username deep links
   useEffect(() => {
-    const handleHash = () => {
+    const handleRouteSync = () => {
       if (window.location.hash === '#admin' || window.location.hash === '#guardian') {
         setAdminOpen(true);
+        return;
+      }
+      const pMatch = window.location.pathname.match(/\/profile\/@?([a-zA-Z0-9_.-]+)/);
+      if (pMatch && pMatch[1]) {
+        setPublicProfileUsername(pMatch[1]);
+        return;
+      }
+      const hMatch = window.location.hash.match(/^#\/?profile\/@?([a-zA-Z0-9_.-]+)/);
+      if (hMatch && hMatch[1]) {
+        setPublicProfileUsername(hMatch[1]);
       }
     };
-    handleHash();
-    window.addEventListener('hashchange', handleHash);
-    return () => window.removeEventListener('hashchange', handleHash);
+    handleRouteSync();
+    window.addEventListener('hashchange', handleRouteSync);
+    window.addEventListener('popstate', handleRouteSync);
+    return () => {
+      window.removeEventListener('hashchange', handleRouteSync);
+      window.removeEventListener('popstate', handleRouteSync);
+    };
   }, []);
 
   // Proactive background keep-alive ping on page load
@@ -1120,6 +1146,42 @@ export default function App() {
             onOpenShare={(targetEcho) => {
               setShareEcho(targetEcho);
             }}
+            onSelectEcho={(echoId) => {
+              const el = document.getElementById(echoId) || document.querySelector(`[data-id="${echoId}"]`);
+              if (el) {
+                el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              } else {
+                setSearchQuery(echoId);
+              }
+            }}
+            onPreviewPublicProfile={(uname) => setPublicProfileUsername(uname)}
+            onEchoDeleted={(deletedId) => {
+              setEchoes((prev) => prev.filter((e) => e.id !== deletedId));
+            }}
+            onBookmarkRemoved={(echoId) => {
+              setBookmarks((prev) => prev.filter((id) => id !== echoId));
+            }}
+            onToast={showToast}
+          />
+        </Suspense>
+      )}
+
+      {/* Public Anonymous Profile Viewer (/profile/@username) */}
+      {Boolean(publicProfileUsername) && (
+        <Suspense fallback={<SanctuaryModalFallback />}>
+          <PublicProfileModal
+            username={publicProfileUsername}
+            onClose={() => {
+              setPublicProfileUsername(null);
+              if (window.location.pathname.includes('/profile/') || window.location.hash.includes('profile/')) {
+                try {
+                  const basePath = window.location.pathname.startsWith('/echoes') ? '/echoes/' : '/';
+                  history.replaceState(null, '', basePath);
+                } catch {}
+              }
+            }}
+            onOpenComments={(targetEcho) => setCommentsEcho(targetEcho)}
+            onOpenShare={(targetEcho) => setShareEcho(targetEcho)}
             onSelectEcho={(echoId) => {
               const el = document.getElementById(echoId) || document.querySelector(`[data-id="${echoId}"]`);
               if (el) {
