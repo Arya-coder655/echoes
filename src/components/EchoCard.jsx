@@ -10,9 +10,19 @@ import {
   Copy, 
   Check, 
   Maximize2,
-  Flag
+  Flag,
+  MoreHorizontal,
+  ShieldBan,
+  VolumeX,
+  HeartHandshake,
+  Send
 } from 'lucide-react';
 import { THEME_PALETTES } from '../data/initialEchoes';
+import {
+  blockUserInDb,
+  muteUserInDb,
+  sendSoulConnectionRequestInDb
+} from '../utils/api';
 
 function formatRelativeTime(timestamp) {
   if (!timestamp) return 'Just now';
@@ -40,6 +50,11 @@ function EchoCard({
   const [copiedQuote, setCopiedQuote] = useState(false);
   const [imageModalOpen, setImageModalOpen] = useState(false);
   const [heartAnim, setHeartAnim] = useState(false);
+  const [cardMenuOpen, setCardMenuOpen] = useState(false);
+  const [connectBoxOpen, setConnectBoxOpen] = useState(false);
+  const [connectNote, setConnectNote] = useState('');
+  const [sendingConnect, setSendingConnect] = useState(false);
+  const [connectRequested, setConnectRequested] = useState(false);
 
   const theme = THEME_PALETTES.find((t) => t.id === echo.themeId) || THEME_PALETTES[0];
 
@@ -198,8 +213,123 @@ function EchoCard({
             >
               <Flag size={15} />
             </button>
+
+            {/* Safety & Soul Connection Options */}
+            {!echo.isOwnEcho && (
+              <div className="echo-detail-menu-wrap">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCardMenuOpen((o) => !o);
+                  }}
+                  className="action-icon-btn"
+                  title="Connection & safety options"
+                  aria-label="Echo options"
+                >
+                  <MoreHorizontal size={16} />
+                </button>
+                {cardMenuOpen && (
+                  <div
+                    className="safety-dropdown-menu"
+                    onMouseLeave={() => setCardMenuOpen(false)}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {echo.canConnect !== false && (
+                      <button
+                        type="button"
+                        disabled={connectRequested}
+                        onClick={() => {
+                          setCardMenuOpen(false);
+                          setConnectBoxOpen((v) => !v);
+                        }}
+                      >
+                        <HeartHandshake size={14} />
+                        <span>{connectRequested ? 'Request Sent' : 'Connect Through This Echo'}</span>
+                      </button>
+                    )}
+                    {echo.canBlockOrMute !== false && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setCardMenuOpen(false);
+                            const res = await muteUserInDb('echo', echo.id);
+                            if (res.success) {
+                              onToast?.('Author muted quietly.');
+                              window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
+                            } else {
+                              onToast?.(res.error || 'Could not mute this author.');
+                            }
+                          }}
+                        >
+                          <VolumeX size={14} />
+                          <span>Mute Author</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="danger"
+                          onClick={async () => {
+                            setCardMenuOpen(false);
+                            const res = await blockUserInDb('echo', echo.id);
+                            if (res.success) {
+                              onToast?.('Author blocked safely. Their Echoes are now hidden.');
+                              window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
+                            } else {
+                              onToast?.(res.error || 'Could not block this author.');
+                            }
+                          }}
+                        >
+                          <ShieldBan size={14} />
+                          <span>Block Author</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
+
+        {/* Inline Connect Through This Echo Drawer */}
+        {connectBoxOpen && !connectRequested && (
+          <div className="echo-connect-drawer card-inline" onClick={(e) => e.stopPropagation()}>
+            <p>Send a gentle anonymous request to connect over this Echo.</p>
+            <div className="echo-connect-input-row">
+              <input
+                type="text"
+                maxLength={280}
+                value={connectNote}
+                onChange={(e) => setConnectNote(e.target.value)}
+                placeholder="Optional note: “Your words resonated deeply…”"
+              />
+              <button
+                type="button"
+                className="myecho-btn-primary compact"
+                disabled={sendingConnect}
+                onClick={async () => {
+                  setSendingConnect(true);
+                  try {
+                    const res = await sendSoulConnectionRequestInDb(echo.id, connectNote.trim());
+                    if (res.success) {
+                      setConnectRequested(true);
+                      setConnectBoxOpen(false);
+                      onToast?.('Soul Connection request sent anonymously.');
+                    } else {
+                      onToast?.(res.error || 'Could not send request.');
+                    }
+                  } finally {
+                    setSendingConnect(false);
+                  }
+                }}
+              >
+                <Send size={13} />
+                <span>{sendingConnect ? 'Sending...' : 'Connect'}</span>
+              </button>
+            </div>
+          </div>
+        )}
       </article>
 
       {/* Image Zoom Lightbox Modal */}

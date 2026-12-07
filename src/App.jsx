@@ -202,13 +202,15 @@ export default function App() {
     // Auto-sync new posts from MySQL every 15 seconds
     const interval = setInterval(loadDatabaseEchoes, 15000);
 
-    // Refresh instantly when user switches back to the tab
+    // Refresh instantly when user switches back to the tab or updates block/mute lists
     const handleFocus = () => loadDatabaseEchoes();
     window.addEventListener('focus', handleFocus);
+    window.addEventListener('echoes:safety-updated', handleFocus);
 
     return () => {
       clearInterval(interval);
       window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('echoes:safety-updated', handleFocus);
     };
   }, [loadDatabaseEchoes]);
 

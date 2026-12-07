@@ -62,11 +62,7 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api/],
         runtimeCaching: [
           {
-            urlPattern: ({ url }) => url.pathname.startsWith('/api/admin'),
-            handler: 'NetworkOnly'
-          },
-          {
-            urlPattern: ({ url }) => url.pathname.startsWith('/api/presence'),
+            urlPattern: ({ url }) => /^\/api\/(admin|presence|my-echo|profiles|soul-connections|moments)/.test(url.pathname),
             handler: 'NetworkOnly'
           },
           {
@@ -85,11 +81,9 @@ export default defineConfig({
             }
           },
           {
-            urlPattern: ({ url }) => url.origin.includes('onrender.com') && url.pathname.startsWith('/api/admin'),
-            handler: 'NetworkOnly'
-          },
-          {
-            urlPattern: ({ url }) => url.origin.includes('onrender.com') && url.pathname.startsWith('/api/presence'),
+            urlPattern: ({ url }) =>
+              url.origin.includes('onrender.com') &&
+              /^\/api\/(admin|presence|my-echo|profiles|soul-connections|moments)/.test(url.pathname),
             handler: 'NetworkOnly'
           },
           {

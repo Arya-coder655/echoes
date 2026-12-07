@@ -87,7 +87,10 @@ export async function fetchEchoesFromDb(params = {}) {
     if (params.search) query.append('search', params.search);
     if (params.sortBy) query.append('sortBy', params.sortBy);
 
-    const res = await fetch(`${API_BASE}/echoes?${query.toString()}`);
+    const authHeaders = getAnonymousAuthHeaders();
+    const res = await fetch(`${API_BASE}/echoes?${query.toString()}`, {
+      headers: { ...authHeaders }
+    });
     if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
     const data = await res.json();
     return { data, isOnline: true };
@@ -123,8 +126,15 @@ export async function createEchoInDb(echoData) {
 export async function toggleLikeInDb(id, currentlyLiked) {
   try {
     const method = currentlyLiked ? 'DELETE' : 'POST';
-    const res = await fetch(`${API_BASE}/echoes/${id}/like`, { method });
-    if (!res.ok) throw new Error('Reaction failed');
+    const authHeaders = getAnonymousAuthHeaders();
+    const res = await fetch(`${API_BASE}/echoes/${id}/like`, {
+      method,
+      headers: { ...authHeaders }
+    });
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => ({}));
+      throw new Error(errJson.error || 'Reaction failed');
+    }
     return await res.json();
   } catch (err) {
     console.warn('Failed syncing reaction to database:', err.message);
@@ -858,7 +868,11 @@ export async function checkUsernameAvailabilityInDb(username) {
 export async function fetchPublicProfile(username) {
   try {
     const clean = String(username || '').replace(/^@+/, '').trim();
-    const res = await fetch(`${API_BASE}/profiles/${encodeURIComponent(clean)}`);
+    const authHeaders = getAnonymousAuthHeaders();
+    const res = await fetch(`${API_BASE}/profiles/${encodeURIComponent(clean)}`, {
+      headers: { ...authHeaders },
+      cache: 'no-store'
+    });
     const data = await res.json();
     if (!res.ok) {
       return { success: false, notFound: res.status === 404, error: data.error || 'Profile not found' };
@@ -943,3 +957,142 @@ export function buildPublicProfileUrl(username) {
   return `${window.location.origin}${basePath}profile/@${clean}`;
 }
 
+
+async function requestWithAnonymousAuth(path, { method = 'GET', body } = {}) {
+  try {
+    const headers = {
+      ...getAnonymousAuthHeaders()
+    };
+    if (body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+    }
+    const res = await fetch(`${API_BASE}${path}`, {
+      method,
+      headers,
+      cache: 'no-store',
+      body: body !== undefined ? JSON.stringify(body) : undefined
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { success: false, status: res.status, error: json.error || `Request failed (${res.status})`, ...json };
+    }
+    return { success: true, ...json };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+}
+
+export const fetchSafetyLists = () => requestWithAnonymousAuth('/my-echo/safety-lists');
+export const blockUserInDb = (targetType, targetId) =>
+  requestWithAnonymousAuth('/my-echo/block', { method: 'POST', body: { targetType, targetId } });
+export const unblockUserInDb = (token) =>
+  requestWithAnonymousAuth(`/my-echo/block/${encodeURIComponent(token)}`, { method: 'DELETE' });
+export const muteUserInDb = (targetType, targetId) =>
+  requestWithAnonymousAuth('/my-echo/mute', { method: 'POST', body: { targetType, targetId } });
+export const unmuteUserInDb = (token) =>
+  requestWithAnonymousAuth(`/my-echo/mute/${encodeURIComponent(token)}`, { method: 'DELETE' });
+
+export const reportPublicProfileInDb = (username, reason, details = '') => {
+  const clean = String(username || '').replace(/^@+/, '').trim();
+  return requestWithAnonymousAuth(`/profiles/${encodeURIComponent(clean)}/report`, {
+    method: 'POST',
+    body: { reason, details }
+  });
+};
+
+export const reportEchoMomentInDb = (momentId, reason, details = '') =>
+  requestWithAnonymousAuth(`/moments/${encodeURIComponent(momentId)}/report`, {
+    method: 'POST',
+    body: { reason, details }
+  });
+
+export const toggleEchoMomentReactionInDb = (momentId, reactionType = 'heart') =>
+  requestWithAnonymousAuth(`/moments/${encodeURIComponent(momentId)}/reactions`, {
+    method: 'POST',
+    body: { reactionType }
+  });
+
+export const fetchSoulConnectionsInDb = () => requestWithAnonymousAuth('/soul-connections');
+export const sendSoulConnectionRequestInDb = (echoId, introMessage = '') =>
+  requestWithAnonymousAuth('/soul-connections/request', {
+    method: 'POST',
+    body: { echoId, introMessage }
+  });
+export const respondToConnectionRequestInDb = (requestId, decision) =>
+  requestWithAnonymousAuth(`/soul-connections/requests/${encodeURIComponent(requestId)}/respond`, {
+    method: 'POST',
+    body: { decision }
+  });
+export const fetchSoulConnectionMessagesInDb = (token) =>
+  requestWithAnonymousAuth(`/soul-connections/${encodeURIComponent(token)}/messages`);
+export const sendSoulMessageInDb = (token, text) =>
+  requestWithAnonymousAuth(`/soul-connections/${encodeURIComponent(token)}/messages`, {
+    method: 'POST',
+    body: { text }
+  });
+export const deleteSoulMessageInDb = (token, messageId) =>
+  requestWithAnonymousAuth(
+    `/soul-connections/${encodeURIComponent(token)}/messages/${encodeURIComponent(messageId)}`,
+    { method: 'DELETE' }
+  );
+export const disconnectSoulConnectionInDb = (token) =>
+  requestWithAnonymousAuth(`/soul-connections/${encodeURIComponent(token)}`, { method: 'DELETE' });
+
+export const fetchMyEchoAchievements = () => requestWithAnonymousAuth('/my-echo/achievements');
+export const updateAchievementVisibilityInDb = (payload) =>
+  requestWithAnonymousAuth('/my-echo/achievements/visibility', { method: 'PATCH', body: payload });
+
+export async function fetchAdminProfileReports(pin, status = 'all') {
+  try {
+    const res = await fetch(`${API_BASE}/admin/profile-reports?status=${encodeURIComponent(status)}`, {
+      headers: { 'x-admin-key': pin }
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) return { ok: false, error: json.error || `HTTP ${res.status}`, reports: [] };
+    return { ok: true, reports: json.reports || [] };
+  } catch (err) {
+    return { ok: false, error: err.message, reports: [] };
+  }
+}
+
+export async function performAdminProfileAction(username, action, pin) {
+  try {
+    const clean = String(username || '').replace(/^@+/, '').trim();
+    const res = await fetch(`${API_BASE}/admin/profiles/${encodeURIComponent(clean)}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-admin-key': pin },
+      body: JSON.stringify({ action })
+    });
+    const json = await res.json().catch(() => ({}));
+    return { ok: res.ok && json.success !== false, data: json, error: json.error };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+}
+
+export async function fetchAdminMomentReports(pin, status = 'all') {
+  try {
+    const res = await fetch(`${API_BASE}/admin/moment-reports?status=${encodeURIComponent(status)}`, {
+      headers: { 'x-admin-key': pin }
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) return { ok: false, error: json.error || `HTTP ${res.status}`, reports: [] };
+    return { ok: true, reports: json.reports || [] };
+  } catch (err) {
+    return { ok: false, error: err.message, reports: [] };
+  }
+}
+
+export async function performAdminMomentAction(momentId, action, pin) {
+  try {
+    const res = await fetch(`${API_BASE}/admin/moments/${encodeURIComponent(momentId)}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-admin-key': pin },
+      body: JSON.stringify({ action })
+    });
+    const json = await res.json().catch(() => ({}));
+    return { ok: res.ok && json.success !== false, data: json, error: json.error };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+}

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   X,
   Grid,
@@ -10,12 +10,24 @@ import {
   Check,
   Sparkles,
   Calendar,
-  ArrowLeft
+  ArrowLeft,
+  MoreHorizontal,
+  ShieldBan,
+  VolumeX,
+  Flag
 } from 'lucide-react';
 import SoulAvatar, { getMoodMeta, getThemeObj } from './SoulAvatar';
 import EchoDetailModal from './EchoDetailModal';
 import { EchoMomentViewerModal } from './EchoMomentModal';
-import { fetchPublicProfile, buildPublicProfileUrl } from '../utils/api';
+import SafetyReportModal from './SafetyReportModal';
+import SoulAchievementsSection from './SoulAchievementsSection';
+import { ProfileHeroSkeleton } from './SoulSkeletons';
+import {
+  fetchPublicProfile,
+  buildPublicProfileUrl,
+  blockUserInDb,
+  muteUserInDb
+} from '../utils/api';
 import { CATEGORIES, THEME_PALETTES } from '../data/initialEchoes';
 
 function formatTimeAgo(timestamp) {
@@ -45,22 +57,24 @@ export default function PublicProfileModal({
   const [copiedLink, setCopiedLink] = useState(false);
   const [detailEcho, setDetailEcho] = useState(null);
   const [momentViewer, setMomentViewer] = useState({ open: false, index: 0 });
+  const [safetyMenuOpen, setSafetyMenuOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+
+  const loadPublic = useCallback(async () => {
+    if (!username) return;
+    setLoading(true);
+    try {
+      const res = await fetchPublicProfile(username);
+      setData(res);
+    } finally {
+      setLoading(false);
+    }
+  }, [username]);
 
   useEffect(() => {
-    if (!username) return;
-    let mounted = true;
-    setLoading(true);
-    fetchPublicProfile(username)
-      .then((res) => {
-        if (mounted) setData(res);
-      })
-      .finally(() => {
-        if (mounted) setLoading(false);
-      });
-    return () => {
-      mounted = false;
-    };
-  }, [username]);
+    setSafetyMenuOpen(false);
+    loadPublic();
+  }, [loadPublic]);
 
   if (!username) return null;
 
@@ -96,6 +110,68 @@ export default function PublicProfileModal({
           </div>
 
           <div className="myecho-topbar-actions">
+            {data?.found && !data?.isOwnProfile && (
+              <div className="echo-detail-menu-wrap">
+                <button
+                  type="button"
+                  className="myecho-topbar-icon-btn"
+                  onClick={() => setSafetyMenuOpen((o) => !o)}
+                  title="Safety and moderation options"
+                  aria-label="Profile options"
+                >
+                  <MoreHorizontal size={17} />
+                </button>
+                {safetyMenuOpen && (
+                  <div className="safety-dropdown-menu" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setSafetyMenuOpen(false);
+                        const res = await muteUserInDb('profile', username);
+                        if (res.success) {
+                          onToast?.(`@${String(username).replace(/^@+/, '')} muted.`);
+                          window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
+                          loadPublic();
+                        } else {
+                          onToast?.(res.error || 'Could not mute soul.');
+                        }
+                      }}
+                    >
+                      <VolumeX size={14} />
+                      <span>{data?.viewerMuted ? 'Muted' : 'Mute Soul'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="danger"
+                      onClick={async () => {
+                        setSafetyMenuOpen(false);
+                        const res = await blockUserInDb('profile', username);
+                        if (res.success) {
+                          onToast?.('Soul blocked safely.');
+                          window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
+                          loadPublic();
+                        } else {
+                          onToast?.(res.error || 'Could not block soul.');
+                        }
+                      }}
+                    >
+                      <ShieldBan size={14} />
+                      <span>Block Soul</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSafetyMenuOpen(false);
+                        setReportOpen(true);
+                      }}
+                    >
+                      <Flag size={14} />
+                      <span>Report Profile</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             <button
               type="button"
               className="myecho-topbar-icon-btn"
@@ -113,11 +189,7 @@ export default function PublicProfileModal({
 
         <div className="myecho-scroll-canvas">
           {loading ? (
-            <div className="public-profile-loading">
-              <div className="skeleton-circle" />
-              <div className="skeleton-line short" />
-              <div className="skeleton-line long" />
-            </div>
+            <ProfileHeroSkeleton />
           ) : !data?.found ? (
             <div className="sanctuary-empty-state">
               <div className="sanctuary-empty-icon">
@@ -374,6 +446,12 @@ export default function PublicProfileModal({
                         </div>
                       </div>
                     )}
+
+                    <SoulAchievementsSection
+                      achievements={data?.achievements || []}
+                      isOwner={false}
+                      showAchievements={profile?.showAchievements !== false}
+                    />
                   </div>
                 )}
               </div>
@@ -388,6 +466,18 @@ export default function PublicProfileModal({
           profile={profile}
           isOwner={false}
           onClose={() => setMomentViewer({ open: false, index: 0 })}
+          onMomentUpdated={(momentId, patch) => {
+            setData((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    moments: (prev.moments || []).map((m) =>
+                      m.id === momentId ? { ...m, ...patch } : m
+                    )
+                  }
+                : prev
+            );
+          }}
           onToast={onToast}
         />
 
@@ -405,6 +495,19 @@ export default function PublicProfileModal({
             onClose();
             onSelectEcho?.(id);
           }}
+          onSafetyUpdated={() => {
+            loadPublic();
+          }}
+          onToast={onToast}
+        />
+
+        <SafetyReportModal
+          isOpen={reportOpen}
+          targetType="profile"
+          targetId={username}
+          targetLabel={profile?.displayName ? `${profile.displayName} (@${profile.username})` : `@${username}`}
+          onClose={() => setReportOpen(false)}
+          onToast={onToast}
         />
       </div>
     </div>

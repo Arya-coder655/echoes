@@ -17,7 +17,9 @@ import {
   ArrowLeft,
   Loader2,
   MoreHorizontal,
-  Trash2
+  Trash2,
+  ShieldBan,
+  VolumeX
 } from 'lucide-react';
 import EmojiGifPicker from './EmojiGifPicker';
 import CommentShareModal from './CommentShareModal';
@@ -28,7 +30,9 @@ import {
   deleteCommentInDb,
   reportCommentInDb,
   fetchCommentsForEcho,
-  getAnonymousIdentity
+  getAnonymousIdentity,
+  blockUserInDb,
+  muteUserInDb
 } from '../utils/api';
 
 export const EMOTIONAL_REACTIONS = [
@@ -582,8 +586,8 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                   <Flag size={12} />
                 </button>
 
-                {/* Own Reflection Options (Three dots) */}
-                {isOwn && (
+                {/* Reflection Options (Delete for own, Mute/Block for other strangers) */}
+                {(isOwn || (!isOwn && !item.isDeleted)) && (
                   <div className="comment-options-wrapper">
                     <button
                       type="button"
@@ -602,18 +606,61 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                         className="comment-options-dropdown"
                         onMouseLeave={() => setActiveOptionsMenuId(null)}
                       >
-                        <button
-                          type="button"
-                          className="comment-options-item delete-item"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setActiveOptionsMenuId(null);
-                            setConfirmDeleteComment(item);
-                          }}
-                        >
-                          <Trash2 size={13} />
-                          <span>Delete reflection</span>
-                        </button>
+                        {isOwn ? (
+                          <button
+                            type="button"
+                            className="comment-options-item delete-item"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActiveOptionsMenuId(null);
+                              setConfirmDeleteComment(item);
+                            }}
+                          >
+                            <Trash2 size={13} />
+                            <span>Delete reflection</span>
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="comment-options-item"
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                setActiveOptionsMenuId(null);
+                                const res = await muteUserInDb('comment', item.id);
+                                if (res.success) {
+                                  onToast?.('Stranger muted quietly.');
+                                  window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
+                                  refreshComments();
+                                } else {
+                                  onToast?.(res.error || 'Could not mute this stranger.');
+                                }
+                              }}
+                            >
+                              <VolumeX size={13} />
+                              <span>Mute stranger</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="comment-options-item delete-item"
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                setActiveOptionsMenuId(null);
+                                const res = await blockUserInDb('comment', item.id);
+                                if (res.success) {
+                                  onToast?.('Stranger blocked safely. Their reflections are hidden.');
+                                  window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
+                                  refreshComments();
+                                } else {
+                                  onToast?.(res.error || 'Could not block this stranger.');
+                                }
+                              }}
+                            >
+                              <ShieldBan size={13} />
+                              <span>Block stranger</span>
+                            </button>
+                          </>
+                        )}
                       </div>
                     )}
                   </div>

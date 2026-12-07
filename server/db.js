@@ -254,10 +254,170 @@ export async function initDatabase() {
         mood_icon VARCHAR(16) NOT NULL DEFAULT '🌙',
         animation_style VARCHAR(32) NOT NULL DEFAULT 'float',
         is_public TINYINT(1) DEFAULT 1,
+        is_reported TINYINT(1) DEFAULT 0,
+        report_count INT DEFAULT 0,
+        is_hidden TINYINT(1) DEFAULT 0,
         created_at BIGINT NOT NULL,
         expires_at BIGINT NOT NULL,
         INDEX idx_moment_identity (identity_id, expires_at),
         INDEX idx_moment_expires (expires_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // Safe column extensions for anonymous_profiles & echo_moments
+    try {
+      const [profCols] = await pool.query('DESCRIBE anonymous_profiles');
+      const existingProfCols = new Set(profCols.map(c => c.Field));
+      if (!existingProfCols.has('is_suspended')) {
+        await pool.query('ALTER TABLE anonymous_profiles ADD COLUMN is_suspended TINYINT(1) DEFAULT 0');
+      }
+      if (!existingProfCols.has('is_reported')) {
+        await pool.query('ALTER TABLE anonymous_profiles ADD COLUMN is_reported TINYINT(1) DEFAULT 0');
+      }
+      if (!existingProfCols.has('report_count')) {
+        await pool.query('ALTER TABLE anonymous_profiles ADD COLUMN report_count INT DEFAULT 0');
+      }
+      if (!existingProfCols.has('show_achievements')) {
+        await pool.query('ALTER TABLE anonymous_profiles ADD COLUMN show_achievements TINYINT(1) DEFAULT 1');
+      }
+
+      const [momentCols] = await pool.query('DESCRIBE echo_moments');
+      const existingMomentCols = new Set(momentCols.map(c => c.Field));
+      if (!existingMomentCols.has('is_reported')) {
+        await pool.query('ALTER TABLE echo_moments ADD COLUMN is_reported TINYINT(1) DEFAULT 0');
+      }
+      if (!existingMomentCols.has('report_count')) {
+        await pool.query('ALTER TABLE echo_moments ADD COLUMN report_count INT DEFAULT 0');
+      }
+      if (!existingMomentCols.has('is_hidden')) {
+        await pool.query('ALTER TABLE echo_moments ADD COLUMN is_hidden TINYINT(1) DEFAULT 0');
+      }
+    } catch (migrErr) {
+      console.warn('Profile/Moment columns migration notice:', migrErr.message);
+    }
+
+    // 11d. Block & Mute Tables (Priority 1)
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS user_blocks (
+        id VARCHAR(64) PRIMARY KEY,
+        blocker_id VARCHAR(64) NOT NULL,
+        blocked_id VARCHAR(64) NOT NULL,
+        created_at BIGINT NOT NULL,
+        UNIQUE KEY uq_user_block (blocker_id, blocked_id),
+        INDEX idx_blocker (blocker_id),
+        INDEX idx_blocked (blocked_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS user_mutes (
+        id VARCHAR(64) PRIMARY KEY,
+        muter_id VARCHAR(64) NOT NULL,
+        muted_id VARCHAR(64) NOT NULL,
+        created_at BIGINT NOT NULL,
+        UNIQUE KEY uq_user_mute (muter_id, muted_id),
+        INDEX idx_muter (muter_id),
+        INDEX idx_muted (muted_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 11e. Profile & Echo Moment Reports (Priority 2)
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS profile_reports (
+        id VARCHAR(64) PRIMARY KEY,
+        target_identity_id VARCHAR(64) NOT NULL,
+        target_username VARCHAR(32) NOT NULL,
+        reporter_id VARCHAR(64) DEFAULT NULL,
+        reason VARCHAR(128) NOT NULL,
+        details TEXT,
+        status VARCHAR(24) NOT NULL DEFAULT 'pending',
+        created_at BIGINT NOT NULL,
+        INDEX idx_pr_target (target_identity_id),
+        INDEX idx_pr_status (status, created_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS echo_moment_reports (
+        id VARCHAR(64) PRIMARY KEY,
+        moment_id VARCHAR(64) NOT NULL,
+        target_identity_id VARCHAR(64) DEFAULT NULL,
+        reporter_id VARCHAR(64) DEFAULT NULL,
+        reason VARCHAR(128) NOT NULL,
+        details TEXT,
+        status VARCHAR(24) NOT NULL DEFAULT 'pending',
+        created_at BIGINT NOT NULL,
+        INDEX idx_mr_moment (moment_id),
+        INDEX idx_mr_status (status, created_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 11f. Soul Connections & Private Supportive Messaging (Priority 4)
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS soul_connection_requests (
+        id VARCHAR(64) PRIMARY KEY,
+        sender_id VARCHAR(64) NOT NULL,
+        recipient_id VARCHAR(64) NOT NULL,
+        echo_id VARCHAR(64) NOT NULL,
+        intro_message VARCHAR(280) DEFAULT '',
+        status VARCHAR(24) NOT NULL DEFAULT 'pending',
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL,
+        INDEX idx_scr_recipient (recipient_id, status),
+        INDEX idx_scr_sender (sender_id, status),
+        INDEX idx_scr_pair (sender_id, recipient_id, status)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS soul_connections (
+        token VARCHAR(64) PRIMARY KEY,
+        participant_a VARCHAR(64) NOT NULL,
+        participant_b VARCHAR(64) NOT NULL,
+        origin_echo_id VARCHAR(64) NOT NULL,
+        status VARCHAR(24) NOT NULL DEFAULT 'active',
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL,
+        INDEX idx_sc_a (participant_a, status),
+        INDEX idx_sc_b (participant_b, status)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS soul_messages (
+        id VARCHAR(64) PRIMARY KEY,
+        connection_token VARCHAR(64) NOT NULL,
+        sender_id VARCHAR(64) NOT NULL,
+        text TEXT NOT NULL,
+        is_deleted TINYINT(1) DEFAULT 0,
+        created_at BIGINT NOT NULL,
+        INDEX idx_sm_conn (connection_token, created_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 11g. Echo Moment Emotional Reactions (Priority 5)
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS moment_reactions (
+        id VARCHAR(64) PRIMARY KEY,
+        moment_id VARCHAR(64) NOT NULL,
+        identity_id VARCHAR(64) NOT NULL,
+        reaction_type VARCHAR(32) NOT NULL,
+        created_at BIGINT NOT NULL,
+        UNIQUE KEY uq_moment_identity (moment_id, identity_id),
+        INDEX idx_mrx_moment (moment_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 11h. Soul Badges & Achievements (Priority 6)
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS user_achievements (
+        id VARCHAR(64) PRIMARY KEY,
+        identity_id VARCHAR(64) NOT NULL,
+        badge_id VARCHAR(48) NOT NULL,
+        unlocked_at BIGINT NOT NULL,
+        is_public TINYINT(1) DEFAULT 1,
+        UNIQUE KEY uq_user_badge (identity_id, badge_id),
+        INDEX idx_ua_identity (identity_id)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
@@ -453,7 +613,7 @@ async function seedInitialData() {
 /**
  * Fetch all echoes from MySQL
  */
-export async function getAllEchoes({ category = 'all', search = '', sortBy = 'newest', includeReported = false } = {}) {
+export async function getAllEchoes({ category = 'all', search = '', sortBy = 'newest', includeReported = false, viewerIdentityId = null } = {}) {
   let sql = 'SELECT * FROM echoes';
   const conditions = [];
   const params = [];
@@ -492,6 +652,17 @@ export async function getAllEchoes({ category = 'all', search = '', sortBy = 'ne
 
   const [echoes] = await pool.query(sql, params);
 
+  let hiddenAuthorsSet = new Set();
+  if (viewerIdentityId && !includeReported) {
+    const { blockedByMe, blockedMe, mutedByMe } = await getBlockAndMuteSets(viewerIdentityId);
+    hiddenAuthorsSet = new Set([...blockedByMe, ...blockedMe, ...mutedByMe]);
+  }
+
+  // Filter out blocked/muted authors' echoes on feed
+  const visibleEchoes = hiddenAuthorsSet.size > 0
+    ? echoes.filter((row) => !row.author_id || !hiddenAuthorsSet.has(row.author_id))
+    : echoes;
+
   // Fetch comments for all returned echoes (excluding hidden)
   const [allComments] = await pool.query(`
     SELECT 
@@ -517,8 +688,15 @@ export async function getAllEchoes({ category = 'all', search = '', sortBy = 'ne
     reactionMap[r.comment_id].total += Number(r.count);
   }
 
+  let commentBlockedSet = new Set();
+  if (viewerIdentityId) {
+    const { blockedByMe, blockedMe } = await getBlockAndMuteSets(viewerIdentityId);
+    commentBlockedSet = new Set([...blockedByMe, ...blockedMe]);
+  }
+
   const commentsMap = {};
   for (const c of allComments) {
+    if (c.authorId && commentBlockedSet.has(c.authorId)) continue;
     if (!commentsMap[c.echo_id]) commentsMap[c.echo_id] = [];
     const rx = reactionMap[c.id] || { total: 0, breakdown: {} };
     commentsMap[c.echo_id].push({
@@ -532,11 +710,12 @@ export async function getAllEchoes({ category = 'all', search = '', sortBy = 'ne
       isDeleted: Boolean(c.isDeleted),
       reactionsCount: rx.total,
       reactionBreakdown: rx.breakdown,
-      userReaction: null
+      userReaction: null,
+      canBlockOrMute: Boolean(c.authorId && !c.isDeleted && (!viewerIdentityId || c.authorId !== viewerIdentityId))
     });
   }
 
-  return echoes.map((row) => ({
+  return visibleEchoes.map((row) => ({
     id: row.id,
     name: row.name,
     category: row.category,
@@ -548,6 +727,8 @@ export async function getAllEchoes({ category = 'all', search = '', sortBy = 'ne
     timestamp: Number(row.timestamp),
     reported: Boolean(row.reported),
     reportCount: row.report_count || 0,
+    isOwnEcho: Boolean(viewerIdentityId && row.author_id === viewerIdentityId),
+    canConnect: Boolean(row.author_id && (!viewerIdentityId || row.author_id !== viewerIdentityId)),
     comments: commentsMap[row.id] || []
   }));
 }
@@ -907,7 +1088,18 @@ export async function getCommentsForEcho(echoId, sortBy = 'relevance', identityI
 
   if (!comments || comments.length === 0) return [];
 
-  const commentIds = comments.map(c => c.id);
+  // Filter out comments written by blocked users (bidirectional)
+  let visibleComments = comments;
+  if (identityId) {
+    const { blockedByMe, blockedMe } = await getBlockAndMuteSets(identityId);
+    const blockedSet = new Set([...blockedByMe, ...blockedMe]);
+    if (blockedSet.size > 0) {
+      visibleComments = comments.filter(c => !c.authorId || !blockedSet.has(c.authorId));
+    }
+  }
+  if (visibleComments.length === 0) return [];
+
+  const commentIds = visibleComments.map(c => c.id);
 
   // Fetch reactions breakdown
   const [reactionsRows] = await pool.query(`
@@ -935,9 +1127,10 @@ export async function getCommentsForEcho(echoId, sortBy = 'relevance', identityI
     }
   }
 
-  const enriched = comments.map(c => {
+  const enriched = visibleComments.map(c => {
     const rx = reactionMap[c.id] || { total: 0, breakdown: {} };
     const isDel = Boolean(c.isDeleted);
+    const isOwn = isDel ? false : (identityId ? (c.authorId === identityId) : false);
     return {
       id: c.id,
       echo_id: c.echo_id,
@@ -950,7 +1143,8 @@ export async function getCommentsForEcho(echoId, sortBy = 'relevance', identityI
       reactionsCount: isDel ? 0 : rx.total,
       reactionBreakdown: isDel ? {} : rx.breakdown,
       userReaction: isDel ? null : (userReactionsMap[c.id] || null),
-      isOwn: isDel ? false : (identityId ? (c.authorId === identityId) : false)
+      isOwn,
+      canBlockOrMute: Boolean(c.authorId && !isDel && !isOwn)
     };
   });
 
@@ -1517,11 +1711,26 @@ export async function recoverIdentity(recoveryKey) {
 
 /**
  * Create a new notification for an anonymous user
+ * Enforces block & mute preferences so muted/blocked users never trigger notifications.
  */
 export async function createNotification(recipientId, actorId, type, echoId, commentId, snippet) {
   if (!recipientId || recipientId === actorId) return null;
   const id = `notif-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
   try {
+    if (actorId) {
+      const [blk] = await pool.query(
+        'SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?) LIMIT 1',
+        [recipientId, actorId, actorId, recipientId]
+      );
+      if (blk && blk.length > 0) return null;
+
+      const [mut] = await pool.query(
+        'SELECT 1 FROM user_mutes WHERE muter_id = ? AND muted_id = ? LIMIT 1',
+        [recipientId, actorId]
+      );
+      if (mut && mut.length > 0) return null;
+    }
+
     await pool.query(
       `INSERT INTO notifications (id, recipient_id, actor_id, type, echo_id, comment_id, snippet, is_read, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
@@ -1791,10 +2000,14 @@ export async function deleteMyEchoComment(identityId, commentId) {
  * Get replies received on user's echoes or reflections
  */
 export async function getMyEchoReplies(identityId) {
+  const { blockedByMe, blockedMe, mutedByMe } = await getBlockAndMuteSets(identityId);
+  const hiddenActors = new Set([...blockedByMe, ...blockedMe, ...mutedByMe]);
+
   const [rows] = await pool.query(
     `SELECT 
        c.id as commentId,
        c.echo_id as echoId,
+       c.author_id as actorId,
        c.text as replyText,
        c.timestamp as replyTime,
        c.parent_id as parentId,
@@ -1807,46 +2020,62 @@ export async function getMyEchoReplies(identityId) {
      FROM comments c
      JOIN echoes e ON c.echo_id = e.id
      LEFT JOIN notifications n ON n.comment_id = c.id AND n.recipient_id = ?
-     WHERE (e.author_id = ? AND (c.author_id IS NULL OR c.author_id != ?))
-        OR (c.parent_id IN (SELECT id FROM comments WHERE author_id = ?) AND (c.author_id IS NULL OR c.author_id != ?))
+     WHERE ((e.author_id = ? AND (c.author_id IS NULL OR c.author_id != ?))
+        OR (c.parent_id IN (SELECT id FROM comments WHERE author_id = ?) AND (c.author_id IS NULL OR c.author_id != ?)))
+       AND COALESCE(c.is_deleted, 0) = 0 AND c.is_hidden = 0
      ORDER BY c.timestamp DESC
      LIMIT 50`,
     [identityId, identityId, identityId, identityId, identityId]
   );
 
-  return rows.map(r => ({
-    id: r.commentId,
-    echoId: r.echoId,
-    replyText: r.replyText,
-    replyTime: Number(r.replyTime),
-    parentId: r.parentId,
-    echoRecipient: r.echoRecipient || 'The Sanctuary',
-    echoSnippet: r.echoSnippet ? r.echoSnippet.slice(0, 100) : '',
-    echoCategory: r.echoCategory || 'all',
-    echoThemeId: r.echoThemeId || 'amber-nostalgia',
-    notificationId: r.notificationId || null,
-    isRead: Boolean(r.isRead)
-  }));
+  return rows
+    .filter(r => !r.actorId || !hiddenActors.has(r.actorId))
+    .map(r => ({
+      id: r.commentId,
+      echoId: r.echoId,
+      replyText: r.replyText,
+      replyTime: Number(r.replyTime),
+      parentId: r.parentId,
+      echoRecipient: r.echoRecipient || 'The Sanctuary',
+      echoSnippet: r.echoSnippet ? r.echoSnippet.slice(0, 100) : '',
+      echoCategory: r.echoCategory || 'all',
+      echoThemeId: r.echoThemeId || 'amber-nostalgia',
+      notificationId: r.notificationId || null,
+      isRead: Boolean(r.isRead)
+    }));
 }
 
 /**
- * Get notifications for identity
+ * Get notifications for identity (filters muted/blocked actors and expired moments)
  */
 export async function getMyEchoNotifications(identityId) {
+  const now = Date.now();
+  // Prune notifications referencing expired Echo Moments
+  await pool.query(
+    `DELETE FROM notifications
+     WHERE recipient_id = ? AND type = 'moment_reaction'
+       AND echo_id NOT IN (SELECT id FROM echo_moments WHERE expires_at > ?)`,
+    [identityId, now]
+  ).catch(() => {});
+
+  const { blockedByMe, blockedMe, mutedByMe } = await getBlockAndMuteSets(identityId);
+  const hiddenActors = new Set([...blockedByMe, ...blockedMe, ...mutedByMe]);
+
   const [rows] = await pool.query(
-    `SELECT id, recipient_id, actor_id, type, echo_id, comment_id, snippet, is_read, created_at
+    `SELECT id, actor_id, type, echo_id, comment_id, snippet, is_read, created_at
      FROM notifications
      WHERE recipient_id = ?
      ORDER BY created_at DESC
-     LIMIT 50`,
+     LIMIT 60`,
     [identityId]
   );
 
-  const unreadCount = rows.filter(r => !r.is_read).length;
+  const visibleRows = rows.filter(r => !r.actor_id || !hiddenActors.has(r.actor_id));
+  const unreadCount = visibleRows.filter(r => !r.is_read).length;
 
   return {
     unreadCount,
-    items: rows.map(r => ({
+    items: visibleRows.map(r => ({
       id: r.id,
       type: r.type,
       echoId: r.echo_id,
@@ -1998,6 +2227,8 @@ function formatProfileRow(row, includeChangeLimits = false) {
     isPublic: Boolean(row.is_public),
     allowSharing: Boolean(row.allow_sharing),
     allowMoments: Boolean(row.allow_moments),
+    showAchievements: row.show_achievements === undefined ? true : Boolean(row.show_achievements),
+    isSuspended: Boolean(row.is_suspended),
     memberSince: Number(row.created_at),
     updatedAt: Number(row.updated_at)
   };
@@ -2186,18 +2417,20 @@ export async function checkUsernameAvailability(rawUsername, excludeIdentityId =
 }
 
 /**
- * Get authenticated user's full profile bundle (profile, real stats, moments, journey)
+ * Get authenticated user's full profile bundle (profile, real stats, moments, journey, achievements)
  */
 export async function getMyEchoProfileBundle(identityId) {
   const profileRow = await ensureProfileForIdentity(identityId);
   const { stats, journey } = await computeSoulJourneyAndStats(identityId, { publicOnly: false });
   const moments = await getMyEchoMoments(identityId);
+  const achievements = await evaluateAndGetAchievements(identityId, { publicOnly: false });
 
   return {
     profile: formatProfileRow(profileRow, true),
     stats,
     journey,
-    moments
+    moments,
+    achievements
   };
 }
 
@@ -2265,18 +2498,19 @@ export async function updateMyEchoProfile(identityId, payload = {}) {
   const nextIsPublic = payload.isPublic !== undefined ? (payload.isPublic ? 1 : 0) : currentRow.is_public;
   const nextAllowSharing = payload.allowSharing !== undefined ? (payload.allowSharing ? 1 : 0) : currentRow.allow_sharing;
   const nextAllowMoments = payload.allowMoments !== undefined ? (payload.allowMoments ? 1 : 0) : currentRow.allow_moments;
+  const nextShowAchievements = payload.showAchievements !== undefined ? (payload.showAchievements ? 1 : 0) : (currentRow.show_achievements ?? 1);
 
   await pool.query(
     `UPDATE anonymous_profiles
      SET display_name = ?, username = ?, bio = ?, quote = ?, mood = ?,
          avatar_theme = ?, avatar_pattern = ?, avatar_accent = ?,
-         is_public = ?, allow_sharing = ?, allow_moments = ?,
+         is_public = ?, allow_sharing = ?, allow_moments = ?, show_achievements = ?,
          username_changes_count = ?, last_username_change_at = ?, updated_at = ?
      WHERE identity_id = ?`,
     [
       nextDisplayName, nextUsername, nextBio, nextQuote, nextMood,
       nextAvatarTheme, nextAvatarPattern, nextAccent,
-      nextIsPublic, nextAllowSharing, nextAllowMoments,
+      nextIsPublic, nextAllowSharing, nextAllowMoments, nextShowAchievements,
       nextChangesCount, nextLastChangeAt, now,
       identityId
     ]
@@ -2287,9 +2521,9 @@ export async function updateMyEchoProfile(identityId, payload = {}) {
 }
 
 /**
- * Get public profile by @username (Zero private info, obeys privacy controls strictly)
+ * Get public profile by @username (Zero private info, obeys privacy controls, blocks/mutes & suspension strictly)
  */
-export async function getPublicProfileByUsername(rawUsername) {
+export async function getPublicProfileByUsername(rawUsername, viewerIdentityId = null) {
   const username = normalizeUsernameInput(rawUsername);
   if (!username) return { found: false };
 
@@ -2306,6 +2540,31 @@ export async function getPublicProfileByUsername(rawUsername) {
     avatarPattern: row.avatar_pattern || 'orb',
     avatarAccent: row.avatar_accent || '#FF704F'
   };
+
+  if (row.is_suspended) {
+    return {
+      found: true,
+      restricted: true,
+      reason: 'suspended',
+      profile: safeMinimalHeader
+    };
+  }
+
+  // Enforce bidirectional block cleanly without leaking blocker identity
+  let viewerMuted = false;
+  if (viewerIdentityId && viewerIdentityId !== row.identity_id) {
+    const blocked = await isBlockedBetween(row.identity_id, viewerIdentityId);
+    if (blocked) {
+      return {
+        found: true,
+        restricted: true,
+        reason: 'unavailable',
+        profile: safeMinimalHeader
+      };
+    }
+    const { mutedByMe } = await getBlockAndMuteSets(viewerIdentityId);
+    viewerMuted = mutedByMe.has(row.identity_id);
+  }
 
   if (!row.allow_sharing) {
     return {
@@ -2343,33 +2602,34 @@ export async function getPublicProfileByUsername(rawUsername) {
     [identityId]
   );
 
-  // Fetch public active Echo Moments if enabled
+  // Fetch public active Echo Moments if enabled & not muted by viewer & not hidden by Guardian
   let moments = [];
-  if (row.allow_moments) {
+  if (row.allow_moments && !viewerMuted) {
     const now = Date.now();
     const [mRows] = await pool.query(
       `SELECT id, moment_type, text, gradient_id, mood_icon, animation_style, created_at, expires_at
        FROM echo_moments
-       WHERE identity_id = ? AND is_public = 1 AND expires_at > ?
+       WHERE identity_id = ? AND is_public = 1 AND COALESCE(is_hidden, 0) = 0 AND expires_at > ?
        ORDER BY created_at DESC`,
       [identityId, now]
     );
-    moments = mRows.map(m => ({
-      id: m.id,
-      momentType: m.moment_type,
-      text: m.text,
-      gradientId: m.gradient_id,
-      moodIcon: m.mood_icon,
-      animationStyle: m.animation_style,
-      isPublic: true,
-      createdAt: Number(m.created_at),
-      expiresAt: Number(m.expires_at)
-    }));
+    moments = await enrichMomentsWithReactions(mRows, viewerIdentityId, false);
   }
+
+  // Publicly chosen badges only (if show_achievements === 1)
+  let achievements = [];
+  if (row.show_achievements === undefined || row.show_achievements) {
+    achievements = await evaluateAndGetAchievements(identityId, { publicOnly: true });
+  }
+
+  const isOwnProfile = Boolean(viewerIdentityId && viewerIdentityId === identityId);
 
   return {
     found: true,
     restricted: false,
+    viewerMuted,
+    isOwnProfile,
+    canInteract: Boolean(viewerIdentityId && !isOwnProfile),
     profile: {
       displayName: row.display_name,
       username: row.username,
@@ -2380,6 +2640,7 @@ export async function getPublicProfileByUsername(rawUsername) {
       avatarPattern: row.avatar_pattern || 'orb',
       avatarAccent: row.avatar_accent || '#FF704F',
       allowMoments: Boolean(row.allow_moments),
+      showAchievements: row.show_achievements === undefined ? true : Boolean(row.show_achievements),
       memberSince: Number(row.created_at)
     },
     stats: {
@@ -2394,6 +2655,7 @@ export async function getPublicProfileByUsername(rawUsername) {
       timelineEchoes: journey.timelineEchoes
     },
     moments,
+    achievements,
     echoes: posts.map(p => ({
       id: p.id,
       name: p.name,
@@ -2404,38 +2666,30 @@ export async function getPublicProfileByUsername(rawUsername) {
       shares: Number(p.shares || 0),
       commentsCount: Number(p.commentsCount || 0),
       themeId: p.themeId,
-      timestamp: Number(p.timestamp)
+      timestamp: Number(p.timestamp),
+      canConnect: Boolean(!isOwnProfile)
     }))
   };
 }
 
 /**
- * Get active (non-expired) Echo Moments for authenticated owner
+ * Get active (non-expired) Echo Moments for authenticated owner, enriched with reaction breakdowns
  */
 export async function getMyEchoMoments(identityId) {
   const now = Date.now();
-  // Prune expired moments opportunistically
+  // Clean up expired moments and their reactions/notifications opportunistically
+  await pool.query('DELETE FROM moment_reactions WHERE moment_id IN (SELECT id FROM echo_moments WHERE expires_at <= ?)', [now]).catch(() => {});
   await pool.query('DELETE FROM echo_moments WHERE expires_at <= ?', [now]).catch(() => {});
 
   const [rows] = await pool.query(
     `SELECT id, moment_type, text, gradient_id, mood_icon, animation_style, is_public, created_at, expires_at
      FROM echo_moments
-     WHERE identity_id = ? AND expires_at > ?
+     WHERE identity_id = ? AND COALESCE(is_hidden, 0) = 0 AND expires_at > ?
      ORDER BY created_at DESC`,
     [identityId, now]
   );
 
-  return rows.map(m => ({
-    id: m.id,
-    momentType: m.moment_type,
-    text: m.text,
-    gradientId: m.gradient_id,
-    moodIcon: m.mood_icon,
-    animationStyle: m.animation_style,
-    isPublic: Boolean(m.is_public),
-    createdAt: Number(m.created_at),
-    expiresAt: Number(m.expires_at)
-  }));
+  return enrichMomentsWithReactions(rows, identityId, true);
 }
 
 /**
@@ -2514,6 +2768,1165 @@ export async function regenerateIdentitySecret(identityId) {
 
   return { success: true, identityId, identitySecret: newSecret };
 }
+
+// =====================================================================
+// PRIORITY 1: BLOCK AND MUTE ANONYMOUS USERS
+// =====================================================================
+
+export async function getBlockAndMuteSets(identityId) {
+  const blockedByMe = new Set();
+  const blockedMe = new Set();
+  const mutedByMe = new Set();
+  if (!identityId) return { blockedByMe, blockedMe, mutedByMe };
+
+  const [blocks] = await pool.query(
+    'SELECT blocker_id, blocked_id FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?',
+    [identityId, identityId]
+  ).catch(() => [[]]);
+
+  for (const b of blocks) {
+    if (b.blocker_id === identityId) blockedByMe.add(b.blocked_id);
+    if (b.blocked_id === identityId) blockedMe.add(b.blocker_id);
+  }
+
+  const [mutes] = await pool.query(
+    'SELECT muted_id FROM user_mutes WHERE muter_id = ?',
+    [identityId]
+  ).catch(() => [[]]);
+
+  for (const m of mutes) {
+    mutedByMe.add(m.muted_id);
+  }
+
+  return { blockedByMe, blockedMe, mutedByMe };
+}
+
+export async function isBlockedBetween(identityA, identityB) {
+  if (!identityA || !identityB || identityA === identityB) return false;
+  const [rows] = await pool.query(
+    'SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?) LIMIT 1',
+    [identityA, identityB, identityB, identityA]
+  );
+  return rows && rows.length > 0;
+}
+
+/**
+ * Safely resolve another user's identity_id on the server from opaque UI targets.
+ * Never accepts raw identityId from client requests.
+ */
+export async function resolveTargetIdentityId(callerId, { targetType, targetId }) {
+  if (!targetType || !targetId) return { error: 'Target type and ID are required', status: 400 };
+  const cleanId = String(targetId).trim();
+  let targetIdentityId = null;
+
+  if (targetType === 'profile') {
+    const uname = normalizeUsernameInput(cleanId);
+    const [rows] = await pool.query('SELECT identity_id FROM anonymous_profiles WHERE username = ?', [uname]);
+    targetIdentityId = rows[0]?.identity_id || null;
+  } else if (targetType === 'echo') {
+    const [rows] = await pool.query('SELECT author_id FROM echoes WHERE id = ?', [cleanId]);
+    targetIdentityId = rows[0]?.author_id || null;
+  } else if (targetType === 'comment') {
+    const [rows] = await pool.query('SELECT author_id FROM comments WHERE id = ?', [cleanId]);
+    targetIdentityId = rows[0]?.author_id || null;
+  } else if (targetType === 'moment') {
+    const [rows] = await pool.query('SELECT identity_id FROM echo_moments WHERE id = ?', [cleanId]);
+    targetIdentityId = rows[0]?.identity_id || null;
+  } else if (targetType === 'connection') {
+    const [rows] = await pool.query(
+      'SELECT participant_a, participant_b FROM soul_connections WHERE token = ?',
+      [cleanId]
+    );
+    if (rows[0]) {
+      if (rows[0].participant_a === callerId) targetIdentityId = rows[0].participant_b;
+      else if (rows[0].participant_b === callerId) targetIdentityId = rows[0].participant_a;
+    }
+  } else {
+    return { error: 'Invalid target type', status: 400 };
+  }
+
+  if (!targetIdentityId) {
+    return { error: 'This anonymous content does not have an addressable author.', status: 404 };
+  }
+  if (targetIdentityId === callerId) {
+    return { error: 'You cannot perform this action on yourself.', status: 400 };
+  }
+  return { targetIdentityId };
+}
+
+export async function checkEchoBlockForInteraction(echoId, actorIdentityId) {
+  if (!echoId || !actorIdentityId) return false;
+  const [rows] = await pool.query('SELECT author_id FROM echoes WHERE id = ?', [echoId]);
+  const echoAuthor = rows[0]?.author_id;
+  if (!echoAuthor) return false;
+  return isBlockedBetween(echoAuthor, actorIdentityId);
+}
+
+export async function checkCommentBlockForInteraction(commentId, actorIdentityId) {
+  if (!commentId || !actorIdentityId) return false;
+  const [rows] = await pool.query('SELECT author_id, echo_id FROM comments WHERE id = ?', [commentId]);
+  const commAuthor = rows[0]?.author_id;
+  if (commAuthor && await isBlockedBetween(commAuthor, actorIdentityId)) return true;
+  if (rows[0]?.echo_id && await checkEchoBlockForInteraction(rows[0].echo_id, actorIdentityId)) return true;
+  return false;
+}
+
+export async function blockUserByTarget(blockerId, { targetType, targetId }) {
+  const resolved = await resolveTargetIdentityId(blockerId, { targetType, targetId });
+  if (resolved.error) return { success: false, status: resolved.status, error: resolved.error };
+  const blockedId = resolved.targetIdentityId;
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const blockToken = `blk_${crypto.randomBytes(8).toString('hex')}`;
+    const now = Date.now();
+
+    await conn.query(
+      `INSERT INTO user_blocks (id, blocker_id, blocked_id, created_at)
+       VALUES (?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE created_at = created_at`,
+      [blockToken, blockerId, blockedId, now]
+    );
+
+    // Disconnect existing Soul Connections between them immediately
+    await conn.query(
+      `UPDATE soul_connections
+       SET status = 'disconnected', updated_at = ?
+       WHERE status = 'active'
+         AND ((participant_a = ? AND participant_b = ?) OR (participant_a = ? AND participant_b = ?))`,
+      [now, blockerId, blockedId, blockedId, blockerId]
+    );
+
+    // Cancel pending Soul Connection requests between them
+    await conn.query(
+      `UPDATE soul_connection_requests
+       SET status = 'cancelled', updated_at = ?
+       WHERE status = 'pending'
+         AND ((sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?))`,
+      [now, blockerId, blockedId, blockedId, blockerId]
+    );
+
+    await conn.commit();
+
+    const [saved] = await pool.query(
+      'SELECT id FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?',
+      [blockerId, blockedId]
+    );
+    return { success: true, blockToken: saved[0]?.id || blockToken };
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+export async function unblockUserByToken(blockerId, blockToken) {
+  const [rows] = await pool.query('SELECT id, blocker_id FROM user_blocks WHERE id = ?', [blockToken]);
+  if (!rows || rows.length === 0) {
+    return { success: false, status: 404, error: 'Block entry not found' };
+  }
+  if (rows[0].blocker_id !== blockerId) {
+    return { success: false, status: 403, error: 'Forbidden: Only the blocker can unblock this soul' };
+  }
+  await pool.query('DELETE FROM user_blocks WHERE id = ? AND blocker_id = ?', [blockToken, blockerId]);
+  return { success: true, token: blockToken };
+}
+
+export async function muteUserByTarget(muterId, { targetType, targetId }) {
+  const resolved = await resolveTargetIdentityId(muterId, { targetType, targetId });
+  if (resolved.error) return { success: false, status: resolved.status, error: resolved.error };
+  const mutedId = resolved.targetIdentityId;
+
+  const muteToken = `mut_${crypto.randomBytes(8).toString('hex')}`;
+  await pool.query(
+    `INSERT INTO user_mutes (id, muter_id, muted_id, created_at)
+     VALUES (?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE created_at = created_at`,
+    [muteToken, muterId, mutedId, Date.now()]
+  );
+
+  const [saved] = await pool.query(
+    'SELECT id FROM user_mutes WHERE muter_id = ? AND muted_id = ?',
+    [muterId, mutedId]
+  );
+  return { success: true, muteToken: saved[0]?.id || muteToken };
+}
+
+export async function unmuteUserByToken(muterId, muteToken) {
+  const [rows] = await pool.query('SELECT id, muter_id FROM user_mutes WHERE id = ?', [muteToken]);
+  if (!rows || rows.length === 0) {
+    return { success: false, status: 404, error: 'Mute entry not found' };
+  }
+  if (rows[0].muter_id !== muterId) {
+    return { success: false, status: 403, error: 'Forbidden: Only the muter can unmute this soul' };
+  }
+  await pool.query('DELETE FROM user_mutes WHERE id = ? AND muter_id = ?', [muteToken, muterId]);
+  return { success: true, token: muteToken };
+}
+
+export async function getBlockedAndMutedList(identityId) {
+  const [blockedRows] = await pool.query(
+    `SELECT b.id as token, b.created_at as createdAt,
+            p.display_name, p.username, p.avatar_theme, p.avatar_pattern, p.avatar_accent
+     FROM user_blocks b
+     LEFT JOIN anonymous_profiles p ON b.blocked_id = p.identity_id
+     WHERE b.blocker_id = ?
+     ORDER BY b.created_at DESC`,
+    [identityId]
+  );
+
+  const [mutedRows] = await pool.query(
+    `SELECT m.id as token, m.created_at as createdAt,
+            p.display_name, p.username, p.avatar_theme, p.avatar_pattern, p.avatar_accent
+     FROM user_mutes m
+     LEFT JOIN anonymous_profiles p ON m.muted_id = p.identity_id
+     WHERE m.muter_id = ?
+     ORDER BY m.created_at DESC`,
+    [identityId]
+  );
+
+  const mapRow = (r) => ({
+    token: r.token,
+    displayName: r.display_name || 'Anonymous Soul',
+    username: r.username || null,
+    avatarTheme: r.avatar_theme || 'midnight',
+    avatarPattern: r.avatar_pattern || 'orb',
+    avatarAccent: r.avatar_accent || '#FF704F',
+    createdAt: Number(r.createdAt)
+  });
+
+  return {
+    blocked: blockedRows.map(mapRow),
+    muted: mutedRows.map(mapRow)
+  };
+}
+
+// =====================================================================
+// PRIORITY 2: REPORT PUBLIC PROFILES & ECHO MOMENTS + GUARDIAN PORTAL
+// =====================================================================
+
+const ALLOWED_REPORT_CATEGORIES = [
+  'Harassment or Bullying',
+  'Inappropriate Content',
+  'Spam or Advertising',
+  'Impersonation',
+  'Threatening or Harmful Content',
+  'Privacy Violation',
+  'Other'
+];
+
+export async function reportPublicProfile(username, reporterId, reason, details = '') {
+  const cleanUser = normalizeUsernameInput(username);
+  if (!cleanUser) return { success: false, status: 400, error: 'Profile handle is required.' };
+  const cleanReason = ALLOWED_REPORT_CATEGORIES.includes(reason) ? reason : 'Other';
+
+  const [profRows] = await pool.query(
+    'SELECT identity_id, username FROM anonymous_profiles WHERE username = ?',
+    [cleanUser]
+  );
+  if (!profRows || profRows.length === 0) {
+    return { success: false, status: 404, error: 'Profile not found.' };
+  }
+
+  const targetIdentityId = profRows[0].identity_id;
+  if (reporterId && reporterId === targetIdentityId) {
+    return { success: false, status: 400, error: 'You cannot report your own profile.' };
+  }
+
+  const repId = `prep-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+  await pool.query(
+    `INSERT INTO profile_reports (id, target_identity_id, target_username, reporter_id, reason, details, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`,
+    [repId, targetIdentityId, profRows[0].username, reporterId || null, cleanReason, sanitizeProfileText(details, 400), Date.now()]
+  );
+
+  // Flag for Guardian review only — never auto-suspend
+  await pool.query(
+    'UPDATE anonymous_profiles SET is_reported = 1, report_count = report_count + 1 WHERE identity_id = ?',
+    [targetIdentityId]
+  );
+
+  return { success: true, message: 'Thank you for keeping Echoes safe. A Guardian will review this profile carefully.' };
+}
+
+export async function reportEchoMoment(momentId, reporterId, reason, details = '') {
+  if (!momentId) return { success: false, status: 400, error: 'Moment ID is required.' };
+  const cleanReason = ALLOWED_REPORT_CATEGORIES.includes(reason) ? reason : 'Other';
+
+  const [mRows] = await pool.query(
+    'SELECT id, identity_id FROM echo_moments WHERE id = ?',
+    [momentId]
+  );
+  if (!mRows || mRows.length === 0) {
+    return { success: false, status: 404, error: 'Echo Moment not found or has already expired.' };
+  }
+
+  const targetIdentityId = mRows[0].identity_id;
+  if (reporterId && reporterId === targetIdentityId) {
+    return { success: false, status: 400, error: 'You cannot report your own Echo Moment.' };
+  }
+
+  const repId = `mrep-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+  await pool.query(
+    `INSERT INTO echo_moment_reports (id, moment_id, target_identity_id, reporter_id, reason, details, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`,
+    [repId, momentId, targetIdentityId, reporterId || null, cleanReason, sanitizeProfileText(details, 400), Date.now()]
+  );
+
+  // Flag for Guardian review only — never auto-ban
+  await pool.query(
+    'UPDATE echo_moments SET is_reported = 1, report_count = report_count + 1 WHERE id = ?',
+    [momentId]
+  );
+
+  return { success: true, message: 'Thank you. This Echo Moment has been flagged for Guardian review.' };
+}
+
+export async function getAdminProfileReports(filter = 'all') {
+  let sql = `
+    SELECT pr.id, pr.target_username, pr.reason, pr.details, pr.status, pr.created_at,
+           p.display_name, p.bio, p.is_suspended, p.is_reported, p.report_count
+    FROM profile_reports pr
+    LEFT JOIN anonymous_profiles p ON pr.target_identity_id = p.identity_id
+  `;
+  if (filter === 'pending') {
+    sql += " WHERE pr.status = 'pending'";
+  }
+  sql += ' ORDER BY pr.created_at DESC LIMIT 100';
+  const [rows] = await pool.query(sql);
+
+  return rows.map(r => ({
+    id: r.id,
+    username: r.target_username,
+    displayName: r.display_name || r.target_username,
+    bio: r.bio || '',
+    reason: r.reason,
+    details: r.details || '',
+    status: r.status,
+    isSuspended: Boolean(r.is_suspended),
+    reportCount: Number(r.report_count || 1),
+    createdAt: Number(r.created_at)
+  }));
+}
+
+export async function handleAdminProfileAction(username, action) {
+  const cleanUser = normalizeUsernameInput(username);
+  if (!cleanUser) return { success: false, error: 'Username is required' };
+
+  if (action === 'suspend') {
+    await pool.query('UPDATE anonymous_profiles SET is_suspended = 1 WHERE username = ?', [cleanUser]);
+    await pool.query("UPDATE profile_reports SET status = 'action_taken' WHERE target_username = ?", [cleanUser]);
+    await logAdminAction('suspend_profile', `@${cleanUser}`, `Suspended public profile @${cleanUser}`);
+  } else if (action === 'restore') {
+    await pool.query('UPDATE anonymous_profiles SET is_suspended = 0, is_reported = 0, report_count = 0 WHERE username = ?', [cleanUser]);
+    await pool.query("UPDATE profile_reports SET status = 'reviewed' WHERE target_username = ?", [cleanUser]);
+    await logAdminAction('restore_profile', `@${cleanUser}`, `Restored profile @${cleanUser}`);
+  } else if (action === 'dismiss') {
+    await pool.query('UPDATE anonymous_profiles SET is_reported = 0, report_count = 0 WHERE username = ?', [cleanUser]);
+    await pool.query("UPDATE profile_reports SET status = 'dismissed' WHERE target_username = ?", [cleanUser]);
+    await logAdminAction('dismiss_profile_reports', `@${cleanUser}`, `Dismissed reports for @${cleanUser}`);
+  } else if (action === 'review') {
+    await pool.query("UPDATE profile_reports SET status = 'reviewed' WHERE target_username = ? AND status = 'pending'", [cleanUser]);
+    await logAdminAction('review_profile', `@${cleanUser}`, `Marked reports reviewed for @${cleanUser}`);
+  } else {
+    return { success: false, error: 'Unsupported moderation action' };
+  }
+
+  return { success: true, username: cleanUser, action };
+}
+
+export async function getAdminMomentReports(filter = 'all') {
+  let sql = `
+    SELECT mr.id, mr.moment_id, mr.reason, mr.details, mr.status, mr.created_at,
+           m.moment_type, m.text, m.mood_icon, m.is_hidden, m.report_count, m.expires_at,
+           p.username as author_username
+    FROM echo_moment_reports mr
+    LEFT JOIN echo_moments m ON mr.moment_id = m.id
+    LEFT JOIN anonymous_profiles p ON mr.target_identity_id = p.identity_id
+  `;
+  if (filter === 'pending') {
+    sql += " WHERE mr.status = 'pending'";
+  }
+  sql += ' ORDER BY mr.created_at DESC LIMIT 100';
+  const [rows] = await pool.query(sql);
+
+  return rows.map(r => ({
+    id: r.id,
+    momentId: r.moment_id,
+    momentType: r.moment_type || 'Expired Moment',
+    text: r.text || '[Moment expired or removed]',
+    moodIcon: r.mood_icon || '🌙',
+    authorUsername: r.author_username || null,
+    isHidden: Boolean(r.is_hidden),
+    reportCount: Number(r.report_count || 1),
+    reason: r.reason,
+    details: r.details || '',
+    status: r.status,
+    createdAt: Number(r.created_at)
+  }));
+}
+
+export async function handleAdminMomentAction(momentId, action) {
+  if (!momentId) return { success: false, error: 'Moment ID is required' };
+
+  if (action === 'hide') {
+    await pool.query('UPDATE echo_moments SET is_hidden = 1 WHERE id = ?', [momentId]);
+    await pool.query("UPDATE echo_moment_reports SET status = 'action_taken' WHERE moment_id = ?", [momentId]);
+    await logAdminAction('hide_moment', momentId, `Hidden Echo Moment #${momentId}`);
+  } else if (action === 'restore') {
+    await pool.query('UPDATE echo_moments SET is_hidden = 0, is_reported = 0, report_count = 0 WHERE id = ?', [momentId]);
+    await pool.query("UPDATE echo_moment_reports SET status = 'reviewed' WHERE moment_id = ?", [momentId]);
+    await logAdminAction('restore_moment', momentId, `Restored Echo Moment #${momentId}`);
+  } else if (action === 'dismiss') {
+    await pool.query('UPDATE echo_moments SET is_reported = 0, report_count = 0 WHERE id = ?', [momentId]);
+    await pool.query("UPDATE echo_moment_reports SET status = 'dismissed' WHERE moment_id = ?", [momentId]);
+    await logAdminAction('dismiss_moment_reports', momentId, `Dismissed reports for Moment #${momentId}`);
+  } else if (action === 'delete') {
+    await pool.query('DELETE FROM moment_reactions WHERE moment_id = ?', [momentId]).catch(() => {});
+    await pool.query('DELETE FROM echo_moments WHERE id = ?', [momentId]);
+    await pool.query("UPDATE echo_moment_reports SET status = 'action_taken' WHERE moment_id = ?", [momentId]);
+    await logAdminAction('delete_moment', momentId, `Permanently removed Echo Moment #${momentId}`);
+  } else if (action === 'review') {
+    await pool.query("UPDATE echo_moment_reports SET status = 'reviewed' WHERE moment_id = ? AND status = 'pending'", [momentId]);
+    await logAdminAction('review_moment', momentId, `Reviewed Echo Moment #${momentId}`);
+  } else {
+    return { success: false, error: 'Unsupported moderation action' };
+  }
+
+  return { success: true, momentId, action };
+}
+
+// =====================================================================
+// PRIORITY 4: SOUL CONNECTIONS & SUPPORTIVE ANONYMOUS MESSAGING
+// =====================================================================
+
+export async function sendSoulConnectionRequest(senderId, { echoId, introMessage = '' }) {
+  if (!echoId) return { success: false, status: 400, error: 'Origin Echo is required.' };
+
+  const [echoRows] = await pool.query('SELECT id, author_id, message FROM echoes WHERE id = ?', [echoId]);
+  if (!echoRows || echoRows.length === 0) {
+    return { success: false, status: 404, error: 'Echo not found.' };
+  }
+  const recipientId = echoRows[0].author_id;
+  if (!recipientId) {
+    return { success: false, status: 400, error: 'This archived whisper cannot receive new connection requests.' };
+  }
+  if (recipientId === senderId) {
+    return { success: false, status: 400, error: 'You cannot connect with your own Echo.' };
+  }
+
+  // Enforce bidirectional Block protection
+  if (await isBlockedBetween(senderId, recipientId)) {
+    return { success: false, status: 403, error: 'Unable to send a connection request at this time.' };
+  }
+
+  // Check if active Soul Connection already exists
+  const [existingConn] = await pool.query(
+    `SELECT token FROM soul_connections
+     WHERE status = 'active'
+       AND ((participant_a = ? AND participant_b = ?) OR (participant_a = ? AND participant_b = ?))
+     LIMIT 1`,
+    [senderId, recipientId, recipientId, senderId]
+  );
+  if (existingConn && existingConn.length > 0) {
+    return { success: false, status: 409, error: 'You already share a Soul Connection with this person.' };
+  }
+
+  // Check pending request duplicate
+  const [existingReq] = await pool.query(
+    `SELECT id FROM soul_connection_requests
+     WHERE status = 'pending'
+       AND ((sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?))
+     LIMIT 1`,
+    [senderId, recipientId, recipientId, senderId]
+  );
+  if (existingReq && existingReq.length > 0) {
+    return { success: false, status: 409, error: 'A Soul Connection request is already pending between you.' };
+  }
+
+  // Anti-spam check: cooldown after decline (24h) + hourly request flood cap (max 10/hr)
+  const now = Date.now();
+  const [recentDeclined] = await pool.query(
+    `SELECT id FROM soul_connection_requests
+     WHERE sender_id = ? AND recipient_id = ? AND status = 'declined' AND updated_at > ?
+     LIMIT 1`,
+    [senderId, recipientId, now - 24 * 60 * 60 * 1000]
+  );
+  if (recentDeclined && recentDeclined.length > 0) {
+    return { success: false, status: 429, error: 'Please respect boundaries before sending another request to this soul.' };
+  }
+
+  const [hourlyCount] = await pool.query(
+    'SELECT COUNT(*) as cnt FROM soul_connection_requests WHERE sender_id = ? AND created_at > ?',
+    [senderId, now - 60 * 60 * 1000]
+  );
+  if (Number(hourlyCount[0]?.cnt || 0) >= 10) {
+    return { success: false, status: 429, error: 'Connection request limit reached. Please pause awhile.' };
+  }
+
+  const requestId = `creq_${crypto.randomBytes(8).toString('hex')}`;
+  const cleanIntro = sanitizeProfileText(introMessage, 280);
+
+  await pool.query(
+    `INSERT INTO soul_connection_requests (id, sender_id, recipient_id, echo_id, intro_message, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`,
+    [requestId, senderId, recipientId, echoId, cleanIntro, now, now]
+  );
+
+  // Notify recipient anonymously (honors mute & block inside createNotification)
+  await createNotification(
+    recipientId,
+    senderId,
+    'soul_connection_request',
+    echoId,
+    requestId,
+    cleanIntro ? `Someone felt connected to your Echo: "${cleanIntro.slice(0, 80)}"` : `A stranger wants to connect through your Echo.`
+  );
+
+  return { success: true, requestId };
+}
+
+export async function getMySoulConnections(identityId) {
+  const { blockedByMe, blockedMe } = await getBlockAndMuteSets(identityId);
+  const blockedSet = new Set([...blockedByMe, ...blockedMe]);
+
+  // Active mutual connections
+  const [connRows] = await pool.query(
+    `SELECT sc.token, sc.participant_a, sc.participant_b, sc.origin_echo_id, sc.status, sc.created_at, sc.updated_at,
+            e.message as originMessage, e.name as originRecipient, e.category as originCategory, e.themeId as originThemeId
+     FROM soul_connections sc
+     LEFT JOIN echoes e ON sc.origin_echo_id = e.id
+     WHERE sc.status = 'active' AND (sc.participant_a = ? OR sc.participant_b = ?)
+     ORDER BY sc.updated_at DESC`,
+    [identityId, identityId]
+  );
+
+  const partnerIds = [];
+  for (const c of connRows) {
+    const partnerId = c.participant_a === identityId ? c.participant_b : c.participant_a;
+    if (!blockedSet.has(partnerId)) partnerIds.push(partnerId);
+  }
+
+  // Incoming & outgoing pending requests
+  const [reqRows] = await pool.query(
+    `SELECT r.id, r.sender_id, r.recipient_id, r.echo_id, r.intro_message, r.status, r.created_at,
+            e.message as originMessage, e.name as originRecipient, e.themeId as originThemeId
+     FROM soul_connection_requests r
+     LEFT JOIN echoes e ON r.echo_id = e.id
+     WHERE r.status = 'pending' AND (r.recipient_id = ? OR r.sender_id = ?)
+     ORDER BY r.created_at DESC`,
+    [identityId, identityId]
+  );
+
+  for (const r of reqRows) {
+    const otherId = r.recipient_id === identityId ? r.sender_id : r.recipient_id;
+    if (!blockedSet.has(otherId)) partnerIds.push(otherId);
+  }
+
+  // Fetch sanitized anonymous profile headers for partners (NEVER expose identity_id)
+  const uniquePartnerIds = [...new Set(partnerIds)];
+  const profileMap = {};
+  if (uniquePartnerIds.length > 0) {
+    const [profRows] = await pool.query(
+      `SELECT identity_id, display_name, username, avatar_theme, avatar_pattern, avatar_accent, mood
+       FROM anonymous_profiles
+       WHERE identity_id IN (?)`,
+      [uniquePartnerIds]
+    );
+    for (const p of profRows) {
+      profileMap[p.identity_id] = {
+        displayName: p.display_name || 'Midnight Soul',
+        username: p.username || null,
+        avatarTheme: p.avatar_theme || 'midnight',
+        avatarPattern: p.avatar_pattern || 'orb',
+        avatarAccent: p.avatar_accent || '#FF704F',
+        mood: p.mood || 'Reflective'
+      };
+    }
+  }
+
+  // Latest message preview per connection
+  const tokens = connRows.map(c => c.token);
+  const lastMsgMap = {};
+  if (tokens.length > 0) {
+    const [msgRows] = await pool.query(
+      `SELECT connection_token, text, created_at, is_deleted
+       FROM soul_messages
+       WHERE connection_token IN (?)
+       ORDER BY created_at DESC`,
+      [tokens]
+    );
+    for (const m of msgRows) {
+      if (!lastMsgMap[m.connection_token]) {
+        lastMsgMap[m.connection_token] = {
+          text: m.is_deleted ? '[Message deleted]' : m.text.slice(0, 70),
+          createdAt: Number(m.created_at)
+        };
+      }
+    }
+  }
+
+  const defaultPartner = {
+    displayName: 'Kindred Soul',
+    username: null,
+    avatarTheme: 'midnight',
+    avatarPattern: 'orb',
+    avatarAccent: '#FF704F',
+    mood: 'Reflective'
+  };
+
+  const activeConnections = connRows
+    .filter(c => {
+      const pid = c.participant_a === identityId ? c.participant_b : c.participant_a;
+      return !blockedSet.has(pid);
+    })
+    .map(c => {
+      const pid = c.participant_a === identityId ? c.participant_b : c.participant_a;
+      return {
+        token: c.token,
+        partner: profileMap[pid] || defaultPartner,
+        originEchoId: c.origin_echo_id,
+        originEchoSnippet: c.originMessage ? c.originMessage.slice(0, 95) : '',
+        originEchoThemeId: c.originThemeId || 'amber-nostalgia',
+        status: c.status,
+        createdAt: Number(c.created_at),
+        lastMessage: lastMsgMap[c.token] || null
+      };
+    });
+
+  const incomingRequests = reqRows
+    .filter(r => r.recipient_id === identityId && !blockedSet.has(r.sender_id))
+    .map(r => ({
+      requestId: r.id,
+      partner: profileMap[r.sender_id] || defaultPartner,
+      echoId: r.echo_id,
+      originEchoSnippet: r.originMessage ? r.originMessage.slice(0, 95) : '',
+      introMessage: r.intro_message || '',
+      createdAt: Number(r.created_at)
+    }));
+
+  const outgoingRequests = reqRows
+    .filter(r => r.sender_id === identityId && !blockedSet.has(r.recipient_id))
+    .map(r => ({
+      requestId: r.id,
+      partner: profileMap[r.recipient_id] || defaultPartner,
+      echoId: r.echo_id,
+      originEchoSnippet: r.originMessage ? r.originMessage.slice(0, 95) : '',
+      introMessage: r.intro_message || '',
+      createdAt: Number(r.created_at)
+    }));
+
+  return { activeConnections, incomingRequests, outgoingRequests };
+}
+
+export async function respondToConnectionRequest(identityId, requestId, decision) {
+  if (!['accept', 'decline'].includes(decision)) {
+    return { success: false, status: 400, error: 'Decision must be accept or decline.' };
+  }
+
+  const [rows] = await pool.query('SELECT * FROM soul_connection_requests WHERE id = ?', [requestId]);
+  if (!rows || rows.length === 0) {
+    return { success: false, status: 404, error: 'Connection request not found.' };
+  }
+  const reqRow = rows[0];
+  if (reqRow.recipient_id !== identityId) {
+    return { success: false, status: 403, error: 'Forbidden: Only the recipient can respond to this request.' };
+  }
+  if (reqRow.status !== 'pending') {
+    return { success: false, status: 409, error: 'This request has already been answered.' };
+  }
+  if (await isBlockedBetween(reqRow.sender_id, reqRow.recipient_id)) {
+    return { success: false, status: 403, error: 'Unable to complete this connection.' };
+  }
+
+  const now = Date.now();
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    await conn.query(
+      'UPDATE soul_connection_requests SET status = ?, updated_at = ? WHERE id = ?',
+      [decision === 'accept' ? 'accepted' : 'declined', now, requestId]
+    );
+
+    let connectionToken = null;
+    if (decision === 'accept') {
+      connectionToken = `conn_${crypto.randomBytes(12).toString('hex')}`;
+      await conn.query(
+        `INSERT INTO soul_connections (token, participant_a, participant_b, origin_echo_id, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'active', ?, ?)`,
+        [connectionToken, reqRow.sender_id, reqRow.recipient_id, reqRow.echo_id, now, now]
+      );
+
+      if (reqRow.intro_message && reqRow.intro_message.trim()) {
+        const msgId = `smsg_${crypto.randomBytes(8).toString('hex')}`;
+        await conn.query(
+          `INSERT INTO soul_messages (id, connection_token, sender_id, text, is_deleted, created_at)
+           VALUES (?, ?, ?, ?, 0, ?)`,
+          [msgId, connectionToken, reqRow.sender_id, reqRow.intro_message.trim(), now]
+        );
+      }
+    }
+
+    await conn.commit();
+
+    if (decision === 'accept') {
+      await createNotification(
+        reqRow.sender_id,
+        reqRow.recipient_id,
+        'soul_connection_accepted',
+        reqRow.echo_id,
+        connectionToken,
+        'Your Soul Connection request was accepted. You can now support each other privately.'
+      );
+    }
+
+    return { success: true, decision, connectionToken };
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+export async function getSoulConnectionMessages(identityId, connectionToken) {
+  const [connRows] = await pool.query('SELECT * FROM soul_connections WHERE token = ?', [connectionToken]);
+  if (!connRows || connRows.length === 0) {
+    return { success: false, status: 404, error: 'Soul Connection not found.' };
+  }
+  const c = connRows[0];
+  if (c.participant_a !== identityId && c.participant_b !== identityId) {
+    return { success: false, status: 403, error: 'Forbidden: You are not part of this Soul Connection.' };
+  }
+  if (c.status !== 'active') {
+    return { success: false, status: 403, error: 'This Soul Connection has been disconnected.' };
+  }
+
+  const partnerId = c.participant_a === identityId ? c.participant_b : c.participant_a;
+  if (await isBlockedBetween(identityId, partnerId)) {
+    return { success: false, status: 403, error: 'This conversation is no longer available.' };
+  }
+
+  const [profRows] = await pool.query(
+    'SELECT display_name, username, avatar_theme, avatar_pattern, avatar_accent, mood FROM anonymous_profiles WHERE identity_id = ?',
+    [partnerId]
+  );
+  const partner = profRows[0]
+    ? {
+        displayName: profRows[0].display_name,
+        username: profRows[0].username,
+        avatarTheme: profRows[0].avatar_theme || 'midnight',
+        avatarPattern: profRows[0].avatar_pattern || 'orb',
+        avatarAccent: profRows[0].avatar_accent || '#FF704F',
+        mood: profRows[0].mood || 'Reflective'
+      }
+    : { displayName: 'Kindred Soul', username: null, avatarTheme: 'midnight', avatarPattern: 'orb', avatarAccent: '#FF704F' };
+
+  const [msgRows] = await pool.query(
+    `SELECT id, sender_id, text, is_deleted, created_at
+     FROM soul_messages
+     WHERE connection_token = ?
+     ORDER BY created_at ASC
+     LIMIT 200`,
+    [connectionToken]
+  );
+
+  return {
+    success: true,
+    token: connectionToken,
+    partner,
+    messages: msgRows.map(m => ({
+      id: m.id,
+      text: m.is_deleted ? '[Message deleted]' : m.text,
+      isOwn: m.sender_id === identityId,
+      isDeleted: Boolean(m.is_deleted),
+      createdAt: Number(m.created_at)
+    }))
+  };
+}
+
+export async function sendSoulMessage(identityId, connectionToken, text) {
+  const cleanText = typeof text === 'string' ? text.replace(/[<>]/g, '').trim().slice(0, 1000) : '';
+  if (!cleanText) return { success: false, status: 400, error: 'Message cannot be empty.' };
+
+  const [connRows] = await pool.query('SELECT * FROM soul_connections WHERE token = ?', [connectionToken]);
+  if (!connRows || connRows.length === 0) {
+    return { success: false, status: 404, error: 'Soul Connection not found.' };
+  }
+  const c = connRows[0];
+  if (c.participant_a !== identityId && c.participant_b !== identityId) {
+    return { success: false, status: 403, error: 'Forbidden: Only connected souls can message here.' };
+  }
+  if (c.status !== 'active') {
+    return { success: false, status: 403, error: 'This Soul Connection has been disconnected.' };
+  }
+
+  const partnerId = c.participant_a === identityId ? c.participant_b : c.participant_a;
+  if (await isBlockedBetween(identityId, partnerId)) {
+    return { success: false, status: 403, error: 'Unable to send message.' };
+  }
+
+  const now = Date.now();
+  const msgId = `smsg_${crypto.randomBytes(8).toString('hex')}`;
+  await pool.query(
+    'INSERT INTO soul_messages (id, connection_token, sender_id, text, is_deleted, created_at) VALUES (?, ?, ?, ?, 0, ?)',
+    [msgId, connectionToken, identityId, cleanText, now]
+  );
+  await pool.query('UPDATE soul_connections SET updated_at = ? WHERE token = ?', [now, connectionToken]);
+
+  await createNotification(
+    partnerId,
+    identityId,
+    'soul_message',
+    c.origin_echo_id,
+    connectionToken,
+    cleanText.slice(0, 90)
+  );
+
+  return {
+    success: true,
+    message: { id: msgId, text: cleanText, isOwn: true, isDeleted: false, createdAt: now }
+  };
+}
+
+export async function deleteSoulMessage(identityId, connectionToken, messageId) {
+  const [rows] = await pool.query(
+    'SELECT id, connection_token, sender_id FROM soul_messages WHERE id = ? AND connection_token = ?',
+    [messageId, connectionToken]
+  );
+  if (!rows || rows.length === 0) {
+    return { success: false, status: 404, error: 'Message not found.' };
+  }
+  if (rows[0].sender_id !== identityId) {
+    return { success: false, status: 403, error: 'Forbidden: You can only delete your own messages.' };
+  }
+  await pool.query(
+    "UPDATE soul_messages SET is_deleted = 1, text = '[Message deleted]' WHERE id = ? AND sender_id = ?",
+    [messageId, identityId]
+  );
+  return { success: true, id: messageId };
+}
+
+export async function disconnectSoulConnection(identityId, connectionToken) {
+  const [rows] = await pool.query('SELECT token, participant_a, participant_b FROM soul_connections WHERE token = ?', [connectionToken]);
+  if (!rows || rows.length === 0) {
+    return { success: false, status: 404, error: 'Soul Connection not found.' };
+  }
+  if (rows[0].participant_a !== identityId && rows[0].participant_b !== identityId) {
+    return { success: false, status: 403, error: 'Forbidden: You cannot disconnect a conversation you do not belong to.' };
+  }
+  await pool.query(
+    "UPDATE soul_connections SET status = 'disconnected', updated_at = ? WHERE token = ?",
+    [Date.now(), connectionToken]
+  );
+  return { success: true, token: connectionToken };
+}
+
+// =====================================================================
+// PRIORITY 5: ECHO MOMENT EMOTIONAL REACTIONS
+// =====================================================================
+
+const VALID_MOMENT_REACTIONS = ['heart', 'hug', 'moved', 'hope', 'peace', 'powerful', 'gratitude'];
+const MOMENT_RX_EMOJI = {
+  heart: '❤️',
+  hug: '🫂',
+  moved: '🥺',
+  hope: '✨',
+  peace: '🤍',
+  powerful: '🔥',
+  gratitude: '🙏'
+};
+
+async function enrichMomentsWithReactions(momentRows, viewerIdentityId = null, includeOwnerActivity = false) {
+  if (!momentRows || momentRows.length === 0) return [];
+  const ids = momentRows.map(m => m.id);
+
+  const [rxRows] = await pool.query(
+    `SELECT moment_id, reaction_type, COUNT(*) as count
+     FROM moment_reactions
+     WHERE moment_id IN (?)
+     GROUP BY moment_id, reaction_type`,
+    [ids]
+  ).catch(() => [[]]);
+
+  const rxMap = {};
+  for (const r of rxRows) {
+    if (!rxMap[r.moment_id]) rxMap[r.moment_id] = { total: 0, breakdown: {} };
+    rxMap[r.moment_id].breakdown[r.reaction_type] = Number(r.count);
+    rxMap[r.moment_id].total += Number(r.count);
+  }
+
+  const userRxMap = {};
+  if (viewerIdentityId) {
+    const [uRows] = await pool.query(
+      'SELECT moment_id, reaction_type FROM moment_reactions WHERE identity_id = ? AND moment_id IN (?)',
+      [viewerIdentityId, ids]
+    ).catch(() => [[]]);
+    for (const u of uRows) userRxMap[u.moment_id] = u.reaction_type;
+  }
+
+  const activityMap = {};
+  if (includeOwnerActivity) {
+    // Only anonymous reaction types + timestamps — NEVER expose reactor identity_id
+    const [aRows] = await pool.query(
+      `SELECT moment_id, reaction_type, created_at
+       FROM moment_reactions
+       WHERE moment_id IN (?)
+       ORDER BY created_at DESC`,
+      [ids]
+    ).catch(() => [[]]);
+    for (const a of aRows) {
+      if (!activityMap[a.moment_id]) activityMap[a.moment_id] = [];
+      if (activityMap[a.moment_id].length < 20) {
+        activityMap[a.moment_id].push({
+          reactionType: a.reaction_type,
+          createdAt: Number(a.created_at)
+        });
+      }
+    }
+  }
+
+  return momentRows.map(m => {
+    const rx = rxMap[m.id] || { total: 0, breakdown: {} };
+    return {
+      id: m.id,
+      momentType: m.moment_type,
+      text: m.text,
+      gradientId: m.gradient_id,
+      moodIcon: m.mood_icon,
+      animationStyle: m.animation_style,
+      isPublic: m.is_public === undefined ? true : Boolean(m.is_public),
+      createdAt: Number(m.created_at),
+      expiresAt: Number(m.expires_at),
+      reactionsCount: rx.total,
+      reactionBreakdown: rx.breakdown,
+      userReaction: userRxMap[m.id] || null,
+      ...(includeOwnerActivity ? { reactionActivity: activityMap[m.id] || [] } : {})
+    };
+  });
+}
+
+export async function toggleEchoMomentReaction(momentId, identityId, reactionType = 'heart') {
+  if (!momentId || !identityId) {
+    return { success: false, status: 400, error: 'Moment ID and credentials are required.' };
+  }
+  const rx = VALID_MOMENT_REACTIONS.includes(reactionType) ? reactionType : 'heart';
+
+  const [mRows] = await pool.query(
+    'SELECT id, identity_id, text, expires_at, is_hidden FROM echo_moments WHERE id = ?',
+    [momentId]
+  );
+  if (!mRows || mRows.length === 0) {
+    return { success: false, status: 404, error: 'This Echo Moment was not found or has expired.' };
+  }
+
+  const moment = mRows[0];
+  const now = Date.now();
+  if (Number(moment.expires_at) <= now || moment.is_hidden) {
+    return { success: false, status: 410, error: 'This Echo Moment has expired and can no longer receive reactions.' };
+  }
+
+  if (moment.identity_id !== identityId && await isBlockedBetween(moment.identity_id, identityId)) {
+    return { success: false, status: 403, error: 'Unable to react to this Echo Moment.' };
+  }
+
+  const [existing] = await pool.query(
+    'SELECT id, reaction_type FROM moment_reactions WHERE moment_id = ? AND identity_id = ?',
+    [momentId, identityId]
+  );
+
+  let action = 'added';
+  let userReaction = rx;
+
+  if (existing.length > 0) {
+    if (existing[0].reaction_type === rx) {
+      await pool.query('DELETE FROM moment_reactions WHERE id = ?', [existing[0].id]);
+      action = 'removed';
+      userReaction = null;
+    } else {
+      await pool.query(
+        'UPDATE moment_reactions SET reaction_type = ?, created_at = ? WHERE id = ?',
+        [rx, now, existing[0].id]
+      );
+      action = 'changed';
+      userReaction = rx;
+    }
+  } else {
+    const newId = `mrx_${crypto.randomBytes(8).toString('hex')}`;
+    await pool.query(
+      'INSERT INTO moment_reactions (id, moment_id, identity_id, reaction_type, created_at) VALUES (?, ?, ?, ?, ?)',
+      [newId, momentId, identityId, rx, now]
+    );
+    action = 'added';
+    userReaction = rx;
+
+    if (moment.identity_id !== identityId) {
+      await createNotification(
+        moment.identity_id,
+        identityId,
+        'moment_reaction',
+        momentId,
+        momentId,
+        `${MOMENT_RX_EMOJI[rx] || '❤️'} A stranger reacted to your Echo Moment: "${(moment.text || '').slice(0, 70)}"`
+      );
+    }
+  }
+
+  const [bdRows] = await pool.query(
+    'SELECT reaction_type, COUNT(*) as count FROM moment_reactions WHERE moment_id = ? GROUP BY reaction_type',
+    [momentId]
+  );
+  const breakdown = {};
+  let reactionsCount = 0;
+  for (const r of bdRows) {
+    breakdown[r.reaction_type] = Number(r.count);
+    reactionsCount += Number(r.count);
+  }
+
+  return { success: true, action, userReaction, reactionsCount, breakdown };
+}
+
+// =====================================================================
+// PRIORITY 6: SOUL BADGES & ACHIEVEMENTS (100% REAL DB ACTIVITY)
+// =====================================================================
+
+const BADGE_CATALOG = [
+  { id: 'first_whisper', title: 'First Whisper', desc: 'Published your first Echo', target: 1, metricKey: 'echoes' },
+  { id: 'open_heart', title: 'Open Heart', desc: 'Published 10 Echoes', target: 10, metricKey: 'echoes' },
+  { id: 'gentle_stranger', title: 'Gentle Stranger', desc: 'Sent your first supportive reflection', target: 1, metricKey: 'comments' },
+  { id: 'light_bringer', title: 'Light Bringer', desc: 'Received 10 positive emotional reactions', target: 10, metricKey: 'reactionsReceived' },
+  { id: 'storyteller', title: 'Storyteller', desc: 'Created your first Echo Moment', target: 1, metricKey: 'moments' },
+  { id: 'kind_soul', title: 'Kind Soul', desc: 'Sent 10 supportive reflections', target: 10, metricKey: 'comments' },
+  { id: 'deep_thinker', title: 'Deep Thinker', desc: 'Participated in 3+ Sanctuary Walls', target: 3, metricKey: 'distinctCategories' },
+  { id: 'connected_souls', title: 'Connected Souls', desc: 'Created your first mutual Soul Connection', target: 1, metricKey: 'connections' },
+  { id: 'consistent_voice', title: 'Consistent Voice', desc: 'Participated on 7 different days', target: 7, metricKey: 'distinctDays' }
+];
+
+export async function evaluateAndGetAchievements(identityId, { publicOnly = false } = {}) {
+  const [echoRows] = await pool.query(
+    'SELECT id, category, likes, timestamp FROM echoes WHERE author_id = ?',
+    [identityId]
+  );
+  const [commRows] = await pool.query(
+    'SELECT id, timestamp FROM comments WHERE author_id = ? AND COALESCE(is_deleted, 0) = 0',
+    [identityId]
+  );
+  const [momentRows] = await pool.query(
+    'SELECT id, created_at FROM echo_moments WHERE identity_id = ?',
+    [identityId]
+  );
+  const [connRow] = await pool.query(
+    "SELECT COUNT(*) as cnt FROM soul_connections WHERE status = 'active' AND (participant_a = ? OR participant_b = ?)",
+    [identityId, identityId]
+  );
+  const [commRxRow] = await pool.query(
+    `SELECT COUNT(*) as cnt FROM comment_reactions cr
+     JOIN comments c ON cr.comment_id = c.id
+     WHERE c.author_id = ? AND cr.identity_id != ?`,
+    [identityId, identityId]
+  ).catch(() => [[{ cnt: 0 }]]);
+
+  const [momentRxRow] = await pool.query(
+    `SELECT COUNT(*) as cnt FROM moment_reactions mr
+     JOIN echo_moments m ON mr.moment_id = m.id
+     WHERE m.identity_id = ? AND mr.identity_id != ?`,
+    [identityId, identityId]
+  ).catch(() => [[{ cnt: 0 }]]);
+
+  let echoLikes = 0;
+  const catsSet = new Set();
+  const daysSet = new Set();
+
+  for (const e of echoRows) {
+    echoLikes += Number(e.likes || 0);
+    if (e.category) catsSet.add(e.category);
+    if (e.timestamp) daysSet.add(new Date(Number(e.timestamp)).toISOString().slice(0, 10));
+  }
+  for (const c of commRows) {
+    if (c.timestamp) daysSet.add(new Date(Number(c.timestamp)).toISOString().slice(0, 10));
+  }
+  for (const m of momentRows) {
+    if (m.created_at) daysSet.add(new Date(Number(m.created_at)).toISOString().slice(0, 10));
+  }
+
+  const metrics = {
+    echoes: echoRows.length,
+    comments: commRows.length,
+    moments: momentRows.length,
+    connections: Number(connRow[0]?.cnt || 0),
+    distinctCategories: catsSet.size,
+    distinctDays: daysSet.size,
+    reactionsReceived: echoLikes + Number(commRxRow[0]?.cnt || 0) + Number(momentRxRow[0]?.cnt || 0)
+  };
+
+  // Load existing unlocked badges
+  const [existingRows] = await pool.query(
+    'SELECT badge_id, unlocked_at, is_public FROM user_achievements WHERE identity_id = ?',
+    [identityId]
+  );
+  const unlockedMap = {};
+  for (const r of existingRows) {
+    unlockedMap[r.badge_id] = {
+      unlockedAt: Number(r.unlocked_at),
+      isPublic: Boolean(r.is_public)
+    };
+  }
+
+  // Safely unlock newly earned badges (never duplicate due to UNIQUE KEY + INSERT IGNORE)
+  const now = Date.now();
+  for (const badge of BADGE_CATALOG) {
+    if (!unlockedMap[badge.id] && metrics[badge.metricKey] >= badge.target) {
+      const id = `ach_${crypto.randomBytes(8).toString('hex')}`;
+      await pool.query(
+        'INSERT IGNORE INTO user_achievements (id, identity_id, badge_id, unlocked_at, is_public) VALUES (?, ?, ?, ?, 1)',
+        [id, identityId, badge.id, now]
+      ).catch(() => {});
+      unlockedMap[badge.id] = { unlockedAt: now, isPublic: true };
+    }
+  }
+
+  const allBadges = BADGE_CATALOG.map(b => {
+    const unlockedInfo = unlockedMap[b.id];
+    const progress = unlockedInfo ? b.target : Math.min(b.target, metrics[b.metricKey]);
+    return {
+      id: b.id,
+      title: b.title,
+      desc: b.desc,
+      target: b.target,
+      progress,
+      unlocked: Boolean(unlockedInfo),
+      unlockedAt: unlockedInfo ? unlockedInfo.unlockedAt : null,
+      isPublic: unlockedInfo ? unlockedInfo.isPublic : true
+    };
+  });
+
+  if (publicOnly) {
+    return allBadges.filter(b => b.unlocked && b.isPublic);
+  }
+  return allBadges;
+}
+
+export async function updateAchievementVisibility(identityId, { badgeId, isPublic, showAchievements }) {
+  if (showAchievements !== undefined) {
+    await pool.query(
+      'UPDATE anonymous_profiles SET show_achievements = ? WHERE identity_id = ?',
+      [showAchievements ? 1 : 0, identityId]
+    );
+  }
+  if (badgeId !== undefined && isPublic !== undefined) {
+    await pool.query(
+      'UPDATE user_achievements SET is_public = ? WHERE identity_id = ? AND badge_id = ?',
+      [isPublic ? 1 : 0, identityId, String(badgeId)]
+    );
+  }
+  return {
+    success: true,
+    achievements: await evaluateAndGetAchievements(identityId, { publicOnly: false })
+  };
+}
+
 
 
 

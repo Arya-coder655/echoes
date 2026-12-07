@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   X,
   Trash2,
+  Flag,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -16,7 +17,22 @@ import SoulAvatar, {
   MOMENT_ANIMATIONS,
   getThemeObj
 } from './SoulAvatar';
-import { createEchoMomentInDb, deleteEchoMomentInDb } from '../utils/api';
+import SafetyReportModal from './SafetyReportModal';
+import {
+  createEchoMomentInDb,
+  deleteEchoMomentInDb,
+  toggleEchoMomentReactionInDb
+} from '../utils/api';
+
+const MOMENT_REACTIONS = [
+  { id: 'heart', emoji: '❤️', label: 'Heart' },
+  { id: 'hug', emoji: '🫂', label: 'Hug' },
+  { id: 'moved', emoji: '🥺', label: 'Moved' },
+  { id: 'hope', emoji: '✨', label: 'Hope' },
+  { id: 'peace', emoji: '🤍', label: 'Peace' },
+  { id: 'powerful', emoji: '🔥', label: 'Powerful' },
+  { id: 'gratitude', emoji: '🙏', label: 'Gratitude' }
+];
 
 const MOMENT_EMOJIS = ['🌙', '✨', '🌧️', '🕯️', '🫧', '🌊', '🤍', '🌌', '🌿', '🔥', '🥀', '🦋'];
 
@@ -240,11 +256,15 @@ export function EchoMomentViewerModal({
   isOwner = false,
   onClose,
   onDeleted,
+  onMomentUpdated,
   onToast
 }) {
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [reactionOverrides, setReactionOverrides] = useState({});
+  const [reactingId, setReactingId] = useState(null);
+  const [reportMomentId, setReportMomentId] = useState(null);
 
   useEffect(() => {
     setCurrentIndex(Math.min(initialIndex, Math.max(0, moments.length - 1)));
@@ -254,18 +274,45 @@ export function EchoMomentViewerModal({
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !reportMomentId) onClose();
       if (e.key === 'ArrowRight' && currentIndex < moments.length - 1) setCurrentIndex(i => i + 1);
       if (e.key === 'ArrowLeft' && currentIndex > 0) setCurrentIndex(i => i - 1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, currentIndex, moments.length, onClose]);
+  }, [isOpen, currentIndex, moments.length, onClose, reportMomentId]);
 
   if (!isOpen || !moments.length) return null;
 
-  const activeMoment = moments[currentIndex] || moments[0];
+  const baseMoment = moments[currentIndex] || moments[0];
+  const rxState = reactionOverrides[baseMoment.id];
+  const activeMoment = rxState ? { ...baseMoment, ...rxState } : baseMoment;
   const theme = getThemeObj(activeMoment.gradientId);
+  const isExpired = Number(activeMoment.expiresAt || 0) <= Date.now();
+
+  const handleToggleMomentReaction = async (reactionType) => {
+    if (isOwner || isExpired || reactingId) return;
+    setReactingId(reactionType);
+    try {
+      const res = await toggleEchoMomentReactionInDb(activeMoment.id, reactionType);
+      if (!res.success) {
+        onToast?.(res.error || 'Could not update reaction.');
+        return;
+      }
+      const nextPatch = {
+        userReaction: res.userReaction || null,
+        reactionsCount: Number(res.reactionsCount || 0),
+        breakdown: res.breakdown || {}
+      };
+      setReactionOverrides((prev) => ({
+        ...prev,
+        [activeMoment.id]: nextPatch
+      }));
+      onMomentUpdated?.(activeMoment.id, nextPatch);
+    } finally {
+      setReactingId(null);
+    }
+  };
 
   const handleDelete = async () => {
     setIsDeleting(true);
@@ -340,6 +387,17 @@ export function EchoMomentViewerModal({
                 {activeMoment.isPublic ? <Globe size={12} /> : <Lock size={12} />}
               </span>
             )}
+            {!isOwner && (
+              <button
+                type="button"
+                className="moment-viewer-icon-btn"
+                onClick={() => setReportMomentId(activeMoment.id)}
+                title="Report this Echo Moment"
+                aria-label="Report Echo Moment"
+              >
+                <Flag size={15} />
+              </button>
+            )}
             {isOwner && (
               <button
                 type="button"
@@ -386,10 +444,59 @@ export function EchoMomentViewerModal({
           </button>
         )}
 
+        {/* Priority 5: Moment Emotional Reactions & Owner Breakdown */}
+        <div className="moment-reactions-tray">
+          {!isOwner && !isExpired ? (
+            <div className="moment-reaction-pills" role="group" aria-label="Send emotional reaction to Echo Moment">
+              {MOMENT_REACTIONS.map((rx) => {
+                const count = Number(activeMoment.breakdown?.[rx.id] || 0);
+                const selected = activeMoment.userReaction === rx.id;
+                return (
+                  <button
+                    key={rx.id}
+                    type="button"
+                    className={`moment-rx-pill ${selected ? 'selected' : ''}`}
+                    onClick={() => handleToggleMomentReaction(rx.id)}
+                    disabled={Boolean(reactingId)}
+                    title={rx.label}
+                  >
+                    <span>{rx.emoji}</span>
+                    {count > 0 && <span className="moment-rx-count">{count}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="moment-owner-rx-summary">
+              {Number(activeMoment.reactionsCount || 0) === 0 ? (
+                <span>{isExpired ? 'Moment expired after 24h' : 'Awaiting gentle reactions from strangers'}</span>
+              ) : (
+                <div className="moment-owner-breakdown">
+                  {MOMENT_REACTIONS.filter((rx) => Number(activeMoment.breakdown?.[rx.id] || 0) > 0).map((rx) => (
+                    <span key={rx.id} className="moment-rx-chip">
+                      {rx.emoji} {activeMoment.breakdown[rx.id]}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         {/* Footer Handle */}
         <div className="moment-viewer-footer">
           <span>@{profile?.username || 'soul'} &middot; Echoes Sanctuary</span>
         </div>
+
+        {/* Report Moment Submodal */}
+        <SafetyReportModal
+          isOpen={Boolean(reportMomentId)}
+          targetType="moment"
+          targetId={reportMomentId}
+          targetLabel={profile?.displayName ? `${profile.displayName}'s Moment` : 'this Echo Moment'}
+          onClose={() => setReportMomentId(null)}
+          onToast={onToast}
+        />
 
         {/* Delete Confirmation Overlay */}
         {confirmDelete && (

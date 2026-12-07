@@ -24,7 +24,10 @@ import {
   ArrowUpDown,
   History,
   Zap,
-  Users
+  Users,
+  Sparkles,
+  ShieldBan,
+  EyeOff
 } from 'lucide-react';
 import {
   verifyAdminPin,
@@ -35,7 +38,11 @@ import {
   deleteCommentAsAdmin,
   dismissCommentReportsInDb,
   toggleCommentVisibilityInDb,
-  fetchHealthStatus
+  fetchHealthStatus,
+  fetchAdminProfileReports,
+  performAdminProfileAction,
+  fetchAdminMomentReports,
+  performAdminMomentAction
 } from '../utils/api';
 import { CATEGORIES } from '../data/initialEchoes';
 
@@ -49,8 +56,10 @@ export default function AdminDashboardModal({ isOpen, onClose, onToast, echoes =
   const [authError, setAuthError] = useState('');
   const [loading, setLoading] = useState(false);
   const [backendStatus, setBackendStatus] = useState('online'); // 'online' | 'pending_deploy'
-  const [activeTab, setActiveTab] = useState('queue'); // 'queue' | 'all' | 'comments' | 'logs' | 'health' | 'analytics'
+  const [activeTab, setActiveTab] = useState('queue'); // 'queue' | 'all' | 'comments' | 'profile_reports' | 'moment_reports' | 'logs' | 'health' | 'analytics'
   const [overviewData, setOverviewData] = useState(null);
+  const [profileReports, setProfileReports] = useState([]);
+  const [momentReports, setMomentReports] = useState([]);
   const [actionInProgress, setActionInProgress] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [hoveredChartPoint, setHoveredChartPoint] = useState(null);
@@ -119,10 +128,16 @@ export default function AdminDashboardModal({ isOpen, onClose, onToast, echoes =
   // Load overview from backend
   const loadOverview = useCallback(async (currentPin) => {
     setLoading(true);
-    const res = await fetchAdminOverview(currentPin);
+    const [res, profRes, momRes] = await Promise.all([
+      fetchAdminOverview(currentPin),
+      fetchAdminProfileReports(currentPin),
+      fetchAdminMomentReports(currentPin)
+    ]);
     setLoading(false);
     if (res.ok) {
       setOverviewData(res.data);
+      if (profRes.ok) setProfileReports(profRes.reports || []);
+      if (momRes.ok) setMomentReports(momRes.reports || []);
       setBackendStatus('online');
       setHealthInfo((prev) => ({
         ...prev,
@@ -669,6 +684,32 @@ export default function AdminDashboardModal({ isOpen, onClose, onToast, echoes =
                 </button>
                 <button
                   type="button"
+                  className={`admin-tab-btn ${activeTab === 'profile_reports' ? 'active' : ''}`}
+                  onClick={() => { setActiveTab('profile_reports'); setSearchQuery(''); }}
+                >
+                  <Users size={15} />
+                  <span>Profile Reports</span>
+                  {profileReports.filter((r) => r.status === 'pending').length > 0 && (
+                    <span className="admin-tab-badge alert-badge">
+                      {profileReports.filter((r) => r.status === 'pending').length}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className={`admin-tab-btn ${activeTab === 'moment_reports' ? 'active' : ''}`}
+                  onClick={() => { setActiveTab('moment_reports'); setSearchQuery(''); }}
+                >
+                  <Sparkles size={15} />
+                  <span>Moment Reports</span>
+                  {momentReports.filter((r) => r.status === 'pending').length > 0 && (
+                    <span className="admin-tab-badge alert-badge">
+                      {momentReports.filter((r) => r.status === 'pending').length}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
                   className={`admin-tab-btn ${activeTab === 'logs' ? 'active' : ''}`}
                   onClick={() => { setActiveTab('logs'); setSearchQuery(''); }}
                 >
@@ -1125,6 +1166,239 @@ export default function AdminDashboardModal({ isOpen, onClose, onToast, echoes =
                                 <span>Delete Reflection</span>
                               </button>
                             )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* TAB 3B: PROFILE REPORTS (Priority 2) */}
+              {activeTab === 'profile_reports' && (
+                <div className="admin-queue-view">
+                  {profileReports.length === 0 ? (
+                    <div className="admin-empty-state">
+                      <CheckCircle2 size={42} className="text-emerald-400" />
+                      <h4>No Reported Profiles</h4>
+                      <p>No anonymous profiles have been flagged by visitors.</p>
+                    </div>
+                  ) : (
+                    <div className="admin-cards-list">
+                      {profileReports.map((rep) => (
+                        <div key={rep.id} className="admin-review-card">
+                          <div className="admin-review-top">
+                            <div className="admin-review-meta">
+                              <span className="admin-review-id">@{rep.username}</span>
+                              <span className="admin-author-pill">{rep.displayName}</span>
+                              <span className="admin-report-count-tag">
+                                <ShieldAlert size={13} />
+                                {rep.reason}
+                              </span>
+                              <span className={`admin-status-chip status-${rep.status}`}>
+                                {rep.status}{rep.isSuspended ? ' · Suspended' : ''}
+                              </span>
+                            </div>
+                            <span className="admin-timestamp">
+                              <Clock size={12} />
+                              {new Date(rep.createdAt).toLocaleString()}
+                            </span>
+                          </div>
+                          {rep.details && (
+                            <div className="admin-review-whisper-container">
+                              <span className="admin-review-whisper-label">Reporter Details:</span>
+                              <div className="admin-review-message">"{rep.details}"</div>
+                            </div>
+                          )}
+                          <div className="admin-review-actions">
+                            <button
+                              type="button"
+                              className="admin-btn admin-btn-dismiss"
+                              disabled={actionInProgress === rep.id}
+                              onClick={async () => {
+                                setActionInProgress(rep.id);
+                                const r = await performAdminProfileAction(rep.username, 'review', pin);
+                                setActionInProgress(null);
+                                if (r.ok) {
+                                  recordActivity('review_profile', `@${rep.username}`, 'Marked profile report reviewed');
+                                  loadOverview(pin);
+                                }
+                              }}
+                            >
+                              <CheckCircle2 size={14} />
+                              <span>Mark Reviewed</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="admin-btn admin-btn-dismiss"
+                              disabled={actionInProgress === rep.id}
+                              onClick={async () => {
+                                setActionInProgress(rep.id);
+                                const r = await performAdminProfileAction(rep.username, 'dismiss', pin);
+                                setActionInProgress(null);
+                                if (r.ok) {
+                                  recordActivity('dismiss_profile', `@${rep.username}`, 'Dismissed profile reports');
+                                  loadOverview(pin);
+                                }
+                              }}
+                            >
+                              <CheckCheck size={14} />
+                              <span>Dismiss</span>
+                            </button>
+                            {rep.isSuspended ? (
+                              <button
+                                type="button"
+                                className="admin-btn admin-btn-restore"
+                                disabled={actionInProgress === rep.id}
+                                onClick={async () => {
+                                  setActionInProgress(rep.id);
+                                  const r = await performAdminProfileAction(rep.username, 'restore', pin);
+                                  setActionInProgress(null);
+                                  if (r.ok) {
+                                    recordActivity('restore_profile', `@${rep.username}`, 'Restored suspended profile');
+                                    loadOverview(pin);
+                                  }
+                                }}
+                              >
+                                <CheckCircle2 size={14} />
+                                <span>Restore Profile</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="admin-btn admin-btn-delete"
+                                disabled={actionInProgress === rep.id}
+                                onClick={async () => {
+                                  setActionInProgress(rep.id);
+                                  const r = await performAdminProfileAction(rep.username, 'suspend', pin);
+                                  setActionInProgress(null);
+                                  if (r.ok) {
+                                    recordActivity('suspend_profile', `@${rep.username}`, 'Suspended reported profile');
+                                    loadOverview(pin);
+                                  }
+                                }}
+                              >
+                                <ShieldBan size={14} />
+                                <span>Suspend Profile</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* TAB 3C: ECHO MOMENT REPORTS (Priority 2) */}
+              {activeTab === 'moment_reports' && (
+                <div className="admin-queue-view">
+                  {momentReports.length === 0 ? (
+                    <div className="admin-empty-state">
+                      <CheckCircle2 size={42} className="text-emerald-400" />
+                      <h4>No Reported Echo Moments</h4>
+                      <p>All active 24h Echo Moments are respectful and clear.</p>
+                    </div>
+                  ) : (
+                    <div className="admin-cards-list">
+                      {momentReports.map((rep) => (
+                        <div key={rep.id} className="admin-review-card">
+                          <div className="admin-review-top">
+                            <div className="admin-review-meta">
+                              <span className="admin-review-id">{rep.moodIcon} {rep.momentType}</span>
+                              {rep.authorUsername && <span className="admin-author-pill">@{rep.authorUsername}</span>}
+                              <span className="admin-report-count-tag">
+                                <ShieldAlert size={13} />
+                                {rep.reason}
+                              </span>
+                              <span className={`admin-status-chip status-${rep.status}`}>
+                                {rep.status}{rep.isHidden ? ' · Hidden' : ''}
+                              </span>
+                            </div>
+                            <span className="admin-timestamp">
+                              <Clock size={12} />
+                              {new Date(rep.createdAt).toLocaleString()}
+                            </span>
+                          </div>
+                          <div className="admin-review-whisper-container">
+                            <span className="admin-review-whisper-label">Reported Echo Moment:</span>
+                            <div className="admin-review-message">"{rep.text}"</div>
+                          </div>
+                          {rep.details && (
+                            <p className="text-xs text-slate-400 mt-1 mb-2">Context: "{rep.details}"</p>
+                          )}
+                          <div className="admin-review-actions">
+                            <button
+                              type="button"
+                              className="admin-btn admin-btn-dismiss"
+                              disabled={actionInProgress === rep.id}
+                              onClick={async () => {
+                                setActionInProgress(rep.id);
+                                const r = await performAdminMomentAction(rep.momentId, 'dismiss', pin);
+                                setActionInProgress(null);
+                                if (r.ok) {
+                                  recordActivity('dismiss_moment', rep.momentId, 'Dismissed Echo Moment report');
+                                  loadOverview(pin);
+                                }
+                              }}
+                            >
+                              <CheckCheck size={14} />
+                              <span>Dismiss</span>
+                            </button>
+                            {rep.isHidden ? (
+                              <button
+                                type="button"
+                                className="admin-btn admin-btn-restore"
+                                disabled={actionInProgress === rep.id}
+                                onClick={async () => {
+                                  setActionInProgress(rep.id);
+                                  const r = await performAdminMomentAction(rep.momentId, 'restore', pin);
+                                  setActionInProgress(null);
+                                  if (r.ok) {
+                                    recordActivity('restore_moment', rep.momentId, 'Restored Echo Moment');
+                                    loadOverview(pin);
+                                  }
+                                }}
+                              >
+                                <CheckCircle2 size={14} />
+                                <span>Restore Moment</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="admin-btn admin-btn-dismiss"
+                                disabled={actionInProgress === rep.id}
+                                onClick={async () => {
+                                  setActionInProgress(rep.id);
+                                  const r = await performAdminMomentAction(rep.momentId, 'hide', pin);
+                                  setActionInProgress(null);
+                                  if (r.ok) {
+                                    recordActivity('hide_moment', rep.momentId, 'Hid Echo Moment from public view');
+                                    loadOverview(pin);
+                                  }
+                                }}
+                              >
+                                <EyeOff size={14} />
+                                <span>Hide Moment</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="admin-btn admin-btn-delete"
+                              disabled={actionInProgress === rep.id}
+                              onClick={async () => {
+                                setActionInProgress(rep.id);
+                                const r = await performAdminMomentAction(rep.momentId, 'delete', pin);
+                                setActionInProgress(null);
+                                if (r.ok) {
+                                  recordActivity('delete_moment', rep.momentId, 'Removed Echo Moment permanently');
+                                  loadOverview(pin);
+                                }
+                              }}
+                            >
+                              <Trash2 size={14} />
+                              <span>Delete Moment</span>
+                            </button>
                           </div>
                         </div>
                       ))}

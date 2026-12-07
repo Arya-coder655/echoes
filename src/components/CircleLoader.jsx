@@ -1,48 +1,58 @@
 import React from 'react';
 
 /**
- * Modern Minimal Pure Black Circle Loader
- * Features: Pure black (#000000) backdrop, prominent app logo centered inside
- * an orbiting SVG circular loading ring, and pristine white typography.
+ * Signature Soul Loading Sanctuary Animation
+ * Features a glowing cosmic orb (#FC2904 / #FF704F), expanding light ring,
+ * drifting particles, and gentle breathing cadence respecting prefers-reduced-motion.
  */
-export default function CircleLoader({ 
-  message = "Opening sanctuary portal...", 
-  subtext = "A quiet moment of reflection",
-  isFullScreen = true 
+export default function CircleLoader({
+  message = 'Opening sanctuary portal...',
+  subtext = 'A quiet moment of reflection',
+  isFullScreen = true
 }) {
   return (
-    <div 
-      className={`echoes-circle-loader-backdrop ${isFullScreen ? 'is-fullscreen' : 'is-inline'}`}
-      role="status" 
+    <div
+      className={`echoes-circle-loader-backdrop soul-loading-backdrop ${isFullScreen ? 'is-fullscreen' : 'is-inline'}`}
+      role="status"
+      aria-live="polite"
       aria-label={message}
     >
-      <div className="circle-loader-ambient-glow" />
+      <div className="circle-loader-ambient-glow soul-loader-aura" />
 
-      <div className="circle-loader-card">
-        {/* Dual Ring Circular Loader Framing the App Logo */}
-        <div className="circle-loader-graphic-wrap">
-          <svg className="circle-loader-svg" viewBox="0 0 100 100">
-            {/* Background static track */}
-            <circle 
-              className="circle-track-bg" 
-              cx="50" 
-              cy="50" 
-              r="44" 
-            />
-            {/* Spinning glowing gradient ring */}
-            <circle 
-              className="circle-track-spinner" 
-              cx="50" 
-              cy="50" 
-              r="44" 
+      <div className="circle-loader-card soul-loader-card">
+        <div className="circle-loader-graphic-wrap soul-orb-stage">
+          {/* Expanding concentric light rings */}
+          <span className="soul-expanding-ring ring-a" aria-hidden="true" />
+          <span className="soul-expanding-ring ring-b" aria-hidden="true" />
+
+          {/* Subtle orbiting stardust particles */}
+          <span className="soul-particle p1" aria-hidden="true" />
+          <span className="soul-particle p2" aria-hidden="true" />
+          <span className="soul-particle p3" aria-hidden="true" />
+
+          <svg className="circle-loader-svg" viewBox="0 0 100 100" aria-hidden="true">
+            <defs>
+              <linearGradient id="soulSpinnerGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#FC2904" />
+                <stop offset="55%" stopColor="#FF704F" />
+                <stop offset="100%" stopColor="#49358D" />
+              </linearGradient>
+            </defs>
+            <circle className="circle-track-bg" cx="50" cy="50" r="44" />
+            <circle
+              className="circle-track-spinner"
+              cx="50"
+              cy="50"
+              r="44"
+              style={{ stroke: 'url(#soulSpinnerGrad)' }}
             />
           </svg>
 
-          {/* Prominent App Logo Centered Inside the Circle */}
-          <div className="circle-loader-logo-inner">
-            <img 
-              src={`${import.meta.env.BASE_URL}pwa-192x192.png`} 
-              alt="Echoes Logo" 
+          {/* Breathing Soul Orb + Logo */}
+          <div className="circle-loader-logo-inner soul-orb-core">
+            <img
+              src={`${import.meta.env.BASE_URL}pwa-192x192.png`}
+              alt="Echoes Logo"
               className="circle-loader-logo-img"
               onError={(e) => {
                 e.target.onerror = null;
@@ -52,7 +62,6 @@ export default function CircleLoader({
           </div>
         </div>
 
-        {/* Clean, Modern White Typography */}
         <div className="circle-loader-text-wrap">
           <h4 className="circle-loader-title">Echoes Sanctuary</h4>
           <p className="circle-loader-message">{message}</p>

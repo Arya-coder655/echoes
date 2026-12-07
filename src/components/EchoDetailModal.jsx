@@ -9,10 +9,20 @@ import {
   ExternalLink,
   Clock,
   AlertTriangle,
-  Loader2
+  Loader2,
+  MoreHorizontal,
+  ShieldBan,
+  VolumeX,
+  HeartHandshake,
+  Send
 } from 'lucide-react';
 import { CATEGORIES, THEME_PALETTES } from '../data/initialEchoes';
-import { fetchCommentsForEcho } from '../utils/api';
+import {
+  fetchCommentsForEcho,
+  blockUserInDb,
+  muteUserInDb,
+  sendSoulConnectionRequestInDb
+} from '../utils/api';
 
 function formatDetailTime(timestamp) {
   if (!timestamp) return '';
@@ -36,16 +46,27 @@ export default function EchoDetailModal({
   onOpenShare,
   onSelectInFeed,
   onDeletePost,
-  onRemoveBookmark
+  onRemoveBookmark,
+  onSafetyUpdated,
+  onToast
 }) {
   const [commentsPreview, setCommentsPreview] = useState([]);
   const [loadingComments, setLoadingComments] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [connectIntro, setConnectIntro] = useState('');
+  const [sendingConnect, setSendingConnect] = useState(false);
+  const [connectSent, setConnectSent] = useState(false);
 
   useEffect(() => {
     if (!isOpen || !echo?.id) return;
     setConfirmDelete(false);
+    setMenuOpen(false);
+    setConnectOpen(false);
+    setConnectSent(false);
+    setConnectIntro('');
 
     if (Array.isArray(echo.comments) && echo.comments.length > 0 && mode !== 'public') {
       setCommentsPreview(echo.comments);
@@ -109,9 +130,64 @@ export default function EchoDetailModal({
             )}
           </div>
 
-          <button type="button" className="submodal-close-btn" onClick={onClose} aria-label="Close Echo Detail">
-            <X size={18} />
-          </button>
+          <div className="echo-detail-header-actions">
+            {mode !== 'owner' && echo.canBlockOrMute !== false && !echo.isOwnEcho && (
+              <div className="echo-detail-menu-wrap">
+                <button
+                  type="button"
+                  className="submodal-close-btn"
+                  onClick={() => setMenuOpen((o) => !o)}
+                  aria-label="Echo safety options"
+                >
+                  <MoreHorizontal size={18} />
+                </button>
+                {menuOpen && (
+                  <div className="safety-dropdown-menu" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setMenuOpen(false);
+                        const res = await muteUserInDb('echo', echo.id);
+                        if (res.success) {
+                          onToast?.('Author muted quietly from your Sanctuary.');
+                          onSafetyUpdated?.();
+                          window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
+                          onClose();
+                        } else {
+                          onToast?.(res.error || 'Could not mute this author.');
+                        }
+                      }}
+                    >
+                      <VolumeX size={14} />
+                      <span>Mute Author</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="danger"
+                      onClick={async () => {
+                        setMenuOpen(false);
+                        const res = await blockUserInDb('echo', echo.id);
+                        if (res.success) {
+                          onToast?.('Soul blocked safely. Their content is hidden.');
+                          onSafetyUpdated?.();
+                          window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
+                          onClose();
+                        } else {
+                          onToast?.(res.error || 'Could not block this author.');
+                        }
+                      }}
+                    >
+                      <ShieldBan size={14} />
+                      <span>Block Author</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+            <button type="button" className="submodal-close-btn" onClick={onClose} aria-label="Close Echo Detail">
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         {/* Scrollable Story + Reflections Area */}
@@ -200,6 +276,43 @@ export default function EchoDetailModal({
         </div>
 
         {/* Sticky Footer Actions */}
+        {connectOpen && !connectSent && (
+          <div className="echo-connect-drawer">
+            <p>Send a gentle anonymous request to connect over this Echo.</p>
+            <div className="echo-connect-input-row">
+              <input
+                type="text"
+                maxLength={280}
+                value={connectIntro}
+                onChange={(e) => setConnectIntro(e.target.value)}
+                placeholder="Optional note: “Your words resonated deeply with me…”"
+              />
+              <button
+                type="button"
+                className="myecho-btn-primary compact"
+                disabled={sendingConnect}
+                onClick={async () => {
+                  setSendingConnect(true);
+                  try {
+                    const res = await sendSoulConnectionRequestInDb(echo.id, connectIntro.trim());
+                    if (res.success) {
+                      setConnectSent(true);
+                      setConnectOpen(false);
+                      onToast?.('Soul Connection request sent anonymously.');
+                    } else {
+                      onToast?.(res.error || 'Could not send request.');
+                    }
+                  } finally {
+                    setSendingConnect(false);
+                  }
+                }}
+              >
+                {sendingConnect ? <Loader2 size={13} className="spin" /> : <Send size={13} />}
+                <span>Send Request</span>
+              </button>
+            </div>
+          </div>
+        )}
         <div className="echo-detail-footer">
           <div className="echo-detail-footer-left">
             {onSelectInFeed && (
@@ -234,6 +347,17 @@ export default function EchoDetailModal({
               <Share2 size={14} />
               <span>Share</span>
             </button>
+            {mode !== 'owner' && !echo.isOwnEcho && echo.canConnect !== false && (
+              <button
+                type="button"
+                className="detail-action-btn connect"
+                onClick={() => setConnectOpen((v) => !v)}
+                disabled={connectSent}
+              >
+                <HeartHandshake size={14} />
+                <span>{connectSent ? 'Request Sent' : 'Connect Through This Echo'}</span>
+              </button>
+            )}
           </div>
 
           <div className="echo-detail-footer-right">

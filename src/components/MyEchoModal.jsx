@@ -22,7 +22,8 @@ import {
   Feather,
   Calendar,
   ShieldCheck,
-  AlertTriangle
+  AlertTriangle,
+  HeartHandshake
 } from 'lucide-react';
 import SoulAvatar, { getMoodMeta, getThemeObj } from './SoulAvatar';
 import ProfileEditModal from './ProfileEditModal';
@@ -30,6 +31,9 @@ import ProfileSettingsModal from './ProfileSettingsModal';
 import ProfileShareModal from './ProfileShareModal';
 import EchoDetailModal from './EchoDetailModal';
 import { EchoMomentCreatorModal, EchoMomentViewerModal } from './EchoMomentModal';
+import SoulConnectionsPanel from './SoulConnectionsPanel';
+import SoulAchievementsSection from './SoulAchievementsSection';
+import { SoulGridSkeleton } from './SoulSkeletons';
 import {
   getCachedLocalProfile,
   fetchMyEchoProfile,
@@ -41,7 +45,9 @@ import {
   deleteMyEchoComment,
   fetchMyEchoReplies,
   fetchMyEchoNotifications,
-  markMyEchoNotificationsRead
+  markMyEchoNotificationsRead,
+  fetchMyEchoAchievements,
+  updateAchievementVisibilityInDb
 } from '../utils/api';
 import { CATEGORIES, THEME_PALETTES } from '../data/initialEchoes';
 
@@ -96,6 +102,7 @@ export default function MyEchoModal({
   });
   const [journey, setJourney] = useState(null);
   const [moments, setMoments] = useState([]);
+  const [achievements, setAchievements] = useState([]);
 
   const [posts, setPosts] = useState([]);
   const [bookmarks, setBookmarks] = useState([]);
@@ -156,6 +163,15 @@ export default function MyEchoModal({
         if (res.stats) setStats(res.stats);
         if (res.journey) setJourney(res.journey);
         if (Array.isArray(res.moments)) setMoments(res.moments);
+        if (Array.isArray(res.achievements)) {
+          setAchievements(res.achievements);
+        } else {
+          fetchMyEchoAchievements().then((achRes) => {
+            if (achRes.success && Array.isArray(achRes.achievements)) {
+              setAchievements(achRes.achievements);
+            }
+          });
+        }
       } else if (res?.error) {
         setError('Could not connect to the sanctuary server. Some live profile info may be delayed.');
       }
@@ -167,7 +183,7 @@ export default function MyEchoModal({
   }, []);
 
   const loadTabData = useCallback(async (tab) => {
-    if (tab === 'journey') return; // populated from profile bundle
+    if (tab === 'journey' || tab === 'connections') return; // handled by profile bundle / SoulConnectionsPanel
     setLoadingTab(true);
     try {
       if (tab === 'echoes') {
@@ -420,9 +436,9 @@ export default function MyEchoModal({
                   <div className="myecho-stat-divider" />
                   <button
                     type="button"
-                    className={`myecho-stat-btn ${activeTab === 'activity' ? 'active' : ''}`}
-                    onClick={() => setActiveTab('activity')}
-                    title="Heartbeats, shares & replies received"
+                    className={`myecho-stat-btn ${activeTab === 'connections' ? 'active' : ''}`}
+                    onClick={() => setActiveTab('connections')}
+                    title="Mutual Soul Connections"
                   >
                     <strong>{stats.connections}</strong>
                     <span>Connections</span>
@@ -566,10 +582,20 @@ export default function MyEchoModal({
               type="button"
               className={`profile-nav-tab ${activeTab === 'journey' ? 'active' : ''}`}
               onClick={() => setActiveTab('journey')}
-              title="Story & Emotional Journey"
+              title="Story, Soul Badges & Emotional Journey"
             >
               <Compass size={16} />
               <span>Soul Story</span>
+            </button>
+
+            <button
+              type="button"
+              className={`profile-nav-tab ${activeTab === 'connections' ? 'active' : ''}`}
+              onClick={() => setActiveTab('connections')}
+              title="My Soul Connections"
+            >
+              <HeartHandshake size={16} />
+              <span>Connections</span>
             </button>
 
             <button
@@ -589,11 +615,7 @@ export default function MyEchoModal({
           {/* SECTION CONTENT PANES */}
           <div className="profile-content-stage">
             {loadingTab ? (
-              <div className="profile-grid-skeleton">
-                <div className="skeleton-tile" />
-                <div className="skeleton-tile" />
-                <div className="skeleton-tile" />
-              </div>
+              <SoulGridSkeleton count={6} />
             ) : (
               <>
                 {/* VIEW 1: MY ECHOES — INSTAGRAM-STYLE POST GRID */}
@@ -1002,9 +1024,46 @@ export default function MyEchoModal({
                               </div>
                             </div>
                           )}
+
+                          {/* Priority 6: Soul Badges & Achievements */}
+                          <SoulAchievementsSection
+                            achievements={achievements}
+                            isOwner={true}
+                            showAchievements={profile?.showAchievements !== false}
+                            onToggleGlobalVisibility={async (nextVisible) => {
+                              const res = await updateAchievementVisibilityInDb({ showAchievements: nextVisible });
+                              if (res.success) {
+                                setProfile((prev) => ({ ...prev, showAchievements: nextVisible }));
+                                if (Array.isArray(res.achievements)) setAchievements(res.achievements);
+                                onToast?.(nextVisible ? 'Soul Badges visible on public profile.' : 'Soul Badges hidden from public view.');
+                              }
+                            }}
+                            onToggleBadgeVisibility={async (badgeId, nextPublic) => {
+                              const res = await updateAchievementVisibilityInDb({ badgeId, isPublic: nextPublic });
+                              if (res.success && Array.isArray(res.achievements)) {
+                                setAchievements(res.achievements);
+                              }
+                            }}
+                          />
                         </>
                       )}
                     </div>
+                  </div>
+                )}
+
+                {/* VIEW 4.5: MUTUAL SOUL CONNECTIONS */}
+                {activeTab === 'connections' && (
+                  <div className="profile-pane connections-pane">
+                    <SoulConnectionsPanel
+                      onToast={onToast}
+                      onConnectionsChanged={(activeCount) => {
+                        setStats((prev) => ({ ...prev, connections: activeCount }));
+                      }}
+                      onOpenPublicProfile={(uname) => {
+                        onClose();
+                        onPreviewPublicProfile?.(uname);
+                      }}
+                    />
                   </div>
                 )}
 
@@ -1094,6 +1153,14 @@ export default function MyEchoModal({
                             key={n.id}
                             className={`activity-notif-row ${!n.isRead ? 'unread' : ''}`}
                             onClick={() => {
+                              if (
+                                n.type === 'soul_connection_request' ||
+                                n.type === 'soul_connection_accepted' ||
+                                n.type === 'soul_message'
+                              ) {
+                                setActiveTab('connections');
+                                return;
+                              }
                               if (n.echoId) {
                                 onClose();
                                 onSelectEcho?.(n.echoId);
@@ -1107,6 +1174,12 @@ export default function MyEchoModal({
                                 <CornerDownRight size={14} className="text-amber-400" />
                               ) : n.type === 'echo_reply' ? (
                                 <MessageCircle size={14} className="text-sky-400" />
+                              ) : n.type === 'moment_reaction' ? (
+                                <Sparkles size={14} className="text-amber-400" />
+                              ) : n.type === 'soul_connection_request' ||
+                                n.type === 'soul_connection_accepted' ||
+                                n.type === 'soul_message' ? (
+                                <HeartHandshake size={14} className="text-rose-400" />
                               ) : (
                                 <ShieldCheck size={14} className="text-emerald-400" />
                               )}
@@ -1200,6 +1273,11 @@ export default function MyEchoModal({
           }}
           onDeletePost={handleDeleteEcho}
           onRemoveBookmark={handleRemoveBookmark}
+          onSafetyUpdated={() => {
+            loadProfileBundle();
+            loadTabData(activeTab);
+          }}
+          onToast={onToast}
         />
 
         {/* Delete Reflection Confirmation Overlay */}

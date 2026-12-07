@@ -1,8 +1,10 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   X,
   Settings,
   ShieldCheck,
+  ShieldBan,
+  VolumeX,
   Key,
   Eye,
   EyeOff,
@@ -22,7 +24,10 @@ import {
   recoverAnonymousIdentity,
   resetAnonymousIdentity,
   regenerateIdentitySecretInDb,
-  updateMyEchoProfileInDb
+  updateMyEchoProfileInDb,
+  fetchSafetyLists,
+  unblockUserInDb,
+  unmuteUserInDb
 } from '../utils/api';
 
 export default function ProfileSettingsModal({
@@ -47,8 +52,31 @@ export default function ProfileSettingsModal({
   const [confirmRegen, setConfirmRegen] = useState(false);
   const [isRegenerating, setIsRegenerating] = useState(false);
 
-  // Privacy quick toggles
+  // Privacy & Safety quick toggles + block/mute management
   const [isUpdatingPrivacy, setIsUpdatingPrivacy] = useState(false);
+  const [safetyLists, setSafetyLists] = useState({ blocked: [], muted: [] });
+  const [loadingSafety, setLoadingSafety] = useState(false);
+
+  const loadSafetyLists = useCallback(async () => {
+    setLoadingSafety(true);
+    try {
+      const res = await fetchSafetyLists();
+      if (res.success) {
+        setSafetyLists({
+          blocked: res.blocked || [],
+          muted: res.muted || []
+        });
+      }
+    } finally {
+      setLoadingSafety(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isOpen && section === 'privacy') {
+      loadSafetyLists();
+    }
+  }, [isOpen, section, loadSafetyLists]);
 
   const recoveryKeyString = useMemo(() => {
     if (!identity?.identityId || !identity?.identitySecret) return '';
@@ -177,7 +205,7 @@ export default function ProfileSettingsModal({
             className={`edit-sec-tab ${section === 'privacy' ? 'active' : ''}`}
             onClick={() => setSection('privacy')}
           >
-            Sanctuary Privacy
+            Privacy &amp; Safety
           </button>
         </div>
 
@@ -355,6 +383,87 @@ export default function ProfileSettingsModal({
                 <div className={`sanctuary-switch ${profile?.allowMoments !== false ? 'on' : ''}`}>
                   <div className="switch-thumb" />
                 </div>
+              </div>
+
+              {/* Priority 1: Blocked & Muted Souls Management */}
+              <div className="safety-management-box">
+                <div className="safety-mgmt-head">
+                  <ShieldBan size={15} style={{ color: '#FF704F' }} />
+                  <h5>Blocked Souls ({safetyLists.blocked.length})</h5>
+                </div>
+                {loadingSafety ? (
+                  <p className="safety-mgmt-empty">Loading safety controls...</p>
+                ) : safetyLists.blocked.length === 0 ? (
+                  <p className="safety-mgmt-empty">No blocked souls. When you block someone, they cannot interact with your Echoes or connect with you.</p>
+                ) : (
+                  <div className="safety-mgmt-list">
+                    {safetyLists.blocked.map((item) => (
+                      <div key={item.token} className="safety-mgmt-row">
+                        <div>
+                          <strong>{item.displayName || 'Stranger'}</strong>
+                          <span>{item.username ? `@${item.username}` : 'Anonymous Soul'}</span>
+                        </div>
+                        <button
+                          type="button"
+                          className="myecho-btn-ghost compact"
+                          onClick={async () => {
+                            const res = await unblockUserInDb(item.token);
+                            if (res.success) {
+                              setSafetyLists((prev) => ({
+                                ...prev,
+                                blocked: prev.blocked.filter((b) => b.token !== item.token)
+                              }));
+                              onToast?.('Soul unblocked.');
+                              window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
+                            }
+                          }}
+                        >
+                          Unblock
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="safety-management-box">
+                <div className="safety-mgmt-head">
+                  <VolumeX size={15} style={{ color: '#9CA3AF' }} />
+                  <h5>Muted Souls ({safetyLists.muted.length})</h5>
+                </div>
+                {loadingSafety ? (
+                  <p className="safety-mgmt-empty">Loading muted list...</p>
+                ) : safetyLists.muted.length === 0 ? (
+                  <p className="safety-mgmt-empty">No muted souls. Muting hides someone&apos;s whispers, moments, and notifications from your view quietly.</p>
+                ) : (
+                  <div className="safety-mgmt-list">
+                    {safetyLists.muted.map((item) => (
+                      <div key={item.token} className="safety-mgmt-row">
+                        <div>
+                          <strong>{item.displayName || 'Stranger'}</strong>
+                          <span>{item.username ? `@${item.username}` : 'Anonymous Soul'}</span>
+                        </div>
+                        <button
+                          type="button"
+                          className="myecho-btn-ghost compact"
+                          onClick={async () => {
+                            const res = await unmuteUserInDb(item.token);
+                            if (res.success) {
+                              setSafetyLists((prev) => ({
+                                ...prev,
+                                muted: prev.muted.filter((m) => m.token !== item.token)
+                              }));
+                              onToast?.('Soul unmuted.');
+                              window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
+                            }
+                          }}
+                        >
+                          Unmute
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           )}

@@ -54,7 +54,30 @@ import {
   getMyEchoMoments,
   createEchoMoment,
   deleteEchoMomentByOwner,
-  regenerateIdentitySecret
+  regenerateIdentitySecret,
+  checkEchoBlockForInteraction,
+  checkCommentBlockForInteraction,
+  blockUserByTarget,
+  unblockUserByToken,
+  muteUserByTarget,
+  unmuteUserByToken,
+  getBlockedAndMutedList,
+  reportPublicProfile,
+  reportEchoMoment,
+  getAdminProfileReports,
+  handleAdminProfileAction,
+  getAdminMomentReports,
+  handleAdminMomentAction,
+  sendSoulConnectionRequest,
+  getMySoulConnections,
+  respondToConnectionRequest,
+  getSoulConnectionMessages,
+  sendSoulMessage,
+  deleteSoulMessage,
+  disconnectSoulConnection,
+  toggleEchoMomentReaction,
+  evaluateAndGetAchievements,
+  updateAchievementVisibility
 } from './db.js';
 import {
   whisperRateLimiter,
@@ -332,17 +355,33 @@ app.get('/api/privacy', (req, res) => {
 });
 
 /**
+ * Helper: Resolve verified anonymous identity if valid headers are present
+ */
+async function resolveOptionalIdentity(req) {
+  const headerId = req.headers['x-echo-identity-id'];
+  const headerSecret = req.headers['x-echo-identity-secret'];
+  if (!headerId || !headerSecret) return null;
+  const trimmedId = headerId.toString().trim();
+  const isValid = await verifyIdentityCredentials(trimmedId, headerSecret.toString().trim());
+  return isValid ? trimmedId : null;
+}
+
+/**
  * Get all echoes (with optional category, search, and sorting)
+ * Enforces bidirectional block filtering & mute hiding when viewer identity is verified
  */
 app.get('/api/echoes', async (req, res) => {
   try {
     const { category, search, sortBy, includeReported } = req.query;
+    const viewerIdentityId = await resolveOptionalIdentity(req);
     const echoes = await getAllEchoes({
       category: category || 'all',
       search: search || '',
       sortBy: sortBy || 'newest',
-      includeReported: includeReported === 'true'
+      includeReported: includeReported === 'true',
+      viewerIdentityId
     });
+    res.setHeader('Cache-Control', 'no-store');
     res.json(echoes);
   } catch (err) {
     console.error('Error fetching echoes:', err);
@@ -355,6 +394,13 @@ app.get('/api/echoes', async (req, res) => {
  */
 app.get('/api/echoes/:id', async (req, res) => {
   try {
+    const viewerIdentityId = await resolveOptionalIdentity(req);
+    if (viewerIdentityId) {
+      const blocked = await checkEchoBlockForInteraction(req.params.id, viewerIdentityId);
+      if (blocked) {
+        return res.status(404).json({ error: 'Echo not found' });
+      }
+    }
     const echo = await getEchoById(req.params.id);
     if (!echo) {
       return res.status(404).json({ error: 'Echo not found' });
@@ -409,6 +455,13 @@ app.post('/api/echoes', whisperRateLimiter, validateWhisperContent, async (req, 
  */
 app.post('/api/echoes/:id/like', async (req, res) => {
   try {
+    const actorIdentityId = await resolveOptionalIdentity(req);
+    if (actorIdentityId) {
+      const blocked = await checkEchoBlockForInteraction(req.params.id, actorIdentityId);
+      if (blocked) {
+        return res.status(403).json({ error: 'Interaction is unavailable due to safety restrictions.' });
+      }
+    }
     const likes = await incrementLike(req.params.id);
     res.json({ id: req.params.id, likes });
   } catch (err) {
@@ -421,6 +474,13 @@ app.post('/api/echoes/:id/like', async (req, res) => {
  */
 app.delete('/api/echoes/:id/like', async (req, res) => {
   try {
+    const actorIdentityId = await resolveOptionalIdentity(req);
+    if (actorIdentityId) {
+      const blocked = await checkEchoBlockForInteraction(req.params.id, actorIdentityId);
+      if (blocked) {
+        return res.status(403).json({ error: 'Interaction is unavailable due to safety restrictions.' });
+      }
+    }
     const likes = await decrementLike(req.params.id);
     res.json({ id: req.params.id, likes });
   } catch (err) {
@@ -447,13 +507,13 @@ app.get('/api/echoes/:id/comments', async (req, res) => {
   try {
     const echoId = req.params.id;
     const sortBy = req.query.sort || 'relevance';
+    const identityId = await resolveOptionalIdentity(req);
 
-    let identityId = null;
-    const headerId = req.headers['x-echo-identity-id'];
-    const headerSecret = req.headers['x-echo-identity-secret'];
-    if (headerId && headerSecret) {
-      const isValid = await verifyIdentityCredentials(headerId.toString().trim(), headerSecret.toString().trim());
-      if (isValid) identityId = headerId.toString().trim();
+    if (identityId) {
+      const blocked = await checkEchoBlockForInteraction(echoId, identityId);
+      if (blocked) {
+        return res.json({ success: true, data: [] });
+      }
     }
 
     const comments = await getCommentsForEcho(echoId, sortBy, identityId);
@@ -481,13 +541,17 @@ app.post('/api/echoes/:id/comments', commentRateLimiter, async (req, res) => {
       return res.status(400).json({ error: 'Comment exceeds 1,000 characters.' });
     }
 
-    let authorId = null;
-    const identityId = req.headers['x-echo-identity-id'];
-    const identitySecret = req.headers['x-echo-identity-secret'];
-    if (identityId && identitySecret) {
-      const isValid = await verifyIdentityCredentials(identityId.toString().trim(), identitySecret.toString().trim());
-      if (isValid) {
-        authorId = identityId.toString().trim();
+    const authorId = await resolveOptionalIdentity(req);
+    if (authorId) {
+      const echoBlocked = await checkEchoBlockForInteraction(req.params.id, authorId);
+      if (echoBlocked) {
+        return res.status(403).json({ error: 'You cannot interact with this Echo.' });
+      }
+      if (parentId) {
+        const parentBlocked = await checkCommentBlockForInteraction(parentId, authorId);
+        if (parentBlocked) {
+          return res.status(403).json({ error: 'You cannot reply to this reflection.' });
+        }
       }
     }
 
@@ -521,12 +585,18 @@ app.post('/api/comments/:id/reactions', async (req, res) => {
       return res.status(401).json({ error: 'Anonymous identity credentials required to react.' });
     }
 
-    const isValid = await verifyIdentityCredentials(identityId.toString().trim(), identitySecret.toString().trim());
+    const trimmedId = identityId.toString().trim();
+    const isValid = await verifyIdentityCredentials(trimmedId, identitySecret.toString().trim());
     if (!isValid) {
       return res.status(401).json({ error: 'Invalid anonymous identity secret.' });
     }
 
-    const result = await toggleCommentReaction(commentId, identityId.toString().trim(), reactionType);
+    const blocked = await checkCommentBlockForInteraction(commentId, trimmedId);
+    if (blocked) {
+      return res.status(403).json({ error: 'Interaction is unavailable due to safety restrictions.' });
+    }
+
+    const result = await toggleCommentReaction(commentId, trimmedId, reactionType);
     res.json(result);
   } catch (err) {
     console.error('Error toggling comment reaction:', err);
@@ -697,6 +767,8 @@ async function requireAnonymousAuth(req, res, next) {
     }
 
     req.anonymousIdentity = { id: identityId.toString().trim() };
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
     next();
   } catch (authErr) {
     console.error('Anonymous auth check error:', authErr);
@@ -1027,11 +1099,14 @@ app.delete('/api/my-echo/moments/:id', requireAnonymousAuth, async (req, res) =>
 
 /**
  * Public Profile Endpoint: View shared anonymous profile by @username
- * Strictly obeys is_public, allow_sharing, allow_moments. Never returns private data or UUIDs.
+ * Strictly obeys is_public, allow_sharing, allow_moments, blocks/mutes. Never returns private data or UUIDs.
  */
 app.get('/api/profiles/:username', async (req, res) => {
   try {
-    const data = await getPublicProfileByUsername(req.params.username);
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+    const viewerIdentityId = await resolveOptionalIdentity(req);
+    const data = await getPublicProfileByUsername(req.params.username, viewerIdentityId);
     if (!data.found) {
       return res.status(404).json({ success: false, error: 'Anonymous profile not found.' });
     }
@@ -1039,6 +1114,242 @@ app.get('/api/profiles/:username', async (req, res) => {
   } catch (err) {
     console.error('Error fetching public profile:', err);
     res.status(500).json({ success: false, error: 'Failed to load anonymous profile.' });
+  }
+});
+
+/**
+ * Report a Public Profile by @username (Authenticated anonymous user)
+ */
+app.post('/api/profiles/:username/report', requireAnonymousAuth, async (req, res) => {
+  try {
+    const { reason, details = '' } = req.body || {};
+    const result = await reportPublicProfile(req.params.username, req.anonymousIdentity.id, reason, details);
+    if (!result.success) {
+      return res.status(result.status || 400).json({ success: false, error: result.error });
+    }
+    res.json(result);
+  } catch (err) {
+    console.error('Error reporting public profile:', err);
+    res.status(500).json({ success: false, error: 'Failed to submit profile report.' });
+  }
+});
+
+// -------------------------------------------------------------
+// PRIORITY 1: BLOCK & MUTE SAFETY ROUTES
+// -------------------------------------------------------------
+
+app.get('/api/my-echo/safety-lists', requireAnonymousAuth, async (req, res) => {
+  try {
+    const lists = await getBlockedAndMutedList(req.anonymousIdentity.id);
+    res.json({ success: true, ...lists });
+  } catch (err) {
+    console.error('Error fetching safety lists:', err);
+    res.status(500).json({ success: false, error: 'Failed to fetch safety lists.' });
+  }
+});
+
+app.post('/api/my-echo/block', requireAnonymousAuth, async (req, res) => {
+  try {
+    const { targetType, targetId } = req.body || {};
+    const result = await blockUserByTarget(req.anonymousIdentity.id, { targetType, targetId });
+    if (!result.success) {
+      return res.status(result.status || 400).json({ success: false, error: result.error });
+    }
+    res.json(result);
+  } catch (err) {
+    console.error('Error blocking user:', err);
+    res.status(500).json({ success: false, error: 'Failed to block user.' });
+  }
+});
+
+app.delete('/api/my-echo/block/:token', requireAnonymousAuth, async (req, res) => {
+  try {
+    const result = await unblockUserByToken(req.anonymousIdentity.id, req.params.token);
+    if (!result.success) {
+      return res.status(result.status || 400).json({ success: false, error: result.error });
+    }
+    res.json(result);
+  } catch (err) {
+    console.error('Error unblocking user:', err);
+    res.status(500).json({ success: false, error: 'Failed to unblock user.' });
+  }
+});
+
+app.post('/api/my-echo/mute', requireAnonymousAuth, async (req, res) => {
+  try {
+    const { targetType, targetId } = req.body || {};
+    const result = await muteUserByTarget(req.anonymousIdentity.id, { targetType, targetId });
+    if (!result.success) {
+      return res.status(result.status || 400).json({ success: false, error: result.error });
+    }
+    res.json(result);
+  } catch (err) {
+    console.error('Error muting user:', err);
+    res.status(500).json({ success: false, error: 'Failed to mute user.' });
+  }
+});
+
+app.delete('/api/my-echo/mute/:token', requireAnonymousAuth, async (req, res) => {
+  try {
+    const result = await unmuteUserByToken(req.anonymousIdentity.id, req.params.token);
+    if (!result.success) {
+      return res.status(result.status || 400).json({ success: false, error: result.error });
+    }
+    res.json(result);
+  } catch (err) {
+    console.error('Error unmuting user:', err);
+    res.status(500).json({ success: false, error: 'Failed to unmute user.' });
+  }
+});
+
+// -------------------------------------------------------------
+// PRIORITY 2 & 5: ECHO MOMENT REACTIONS & REPORTS
+// -------------------------------------------------------------
+
+app.post('/api/moments/:id/reactions', requireAnonymousAuth, async (req, res) => {
+  try {
+    const { reactionType = 'heart' } = req.body || {};
+    const result = await toggleEchoMomentReaction(req.params.id, req.anonymousIdentity.id, reactionType);
+    if (!result.success) {
+      return res.status(result.status || 400).json({ success: false, error: result.error });
+    }
+    res.json(result);
+  } catch (err) {
+    console.error('Error toggling moment reaction:', err);
+    res.status(500).json({ success: false, error: 'Failed to update moment reaction.' });
+  }
+});
+
+app.post('/api/moments/:id/report', requireAnonymousAuth, async (req, res) => {
+  try {
+    const { reason, details = '' } = req.body || {};
+    const result = await reportEchoMoment(req.params.id, req.anonymousIdentity.id, reason, details);
+    if (!result.success) {
+      return res.status(result.status || 400).json({ success: false, error: result.error });
+    }
+    res.json(result);
+  } catch (err) {
+    console.error('Error reporting Echo Moment:', err);
+    res.status(500).json({ success: false, error: 'Failed to submit Echo Moment report.' });
+  }
+});
+
+// -------------------------------------------------------------
+// PRIORITY 4: SOUL CONNECTIONS & SUPPORTIVE MESSAGING
+// -------------------------------------------------------------
+
+app.get('/api/soul-connections', requireAnonymousAuth, async (req, res) => {
+  try {
+    const data = await getMySoulConnections(req.anonymousIdentity.id);
+    res.json({ success: true, ...data });
+  } catch (err) {
+    console.error('Error loading Soul Connections:', err);
+    res.status(500).json({ success: false, error: 'Failed to load Soul Connections.' });
+  }
+});
+
+app.post('/api/soul-connections/request', requireAnonymousAuth, async (req, res) => {
+  try {
+    const { echoId, introMessage = '' } = req.body || {};
+    const result = await sendSoulConnectionRequest(req.anonymousIdentity.id, { echoId, introMessage });
+    if (!result.success) {
+      return res.status(result.status || 400).json({ success: false, error: result.error });
+    }
+    res.status(201).json(result);
+  } catch (err) {
+    console.error('Error creating Soul Connection request:', err);
+    res.status(500).json({ success: false, error: 'Failed to send connection request.' });
+  }
+});
+
+app.post('/api/soul-connections/requests/:id/respond', requireAnonymousAuth, async (req, res) => {
+  try {
+    const { decision } = req.body || {};
+    const result = await respondToConnectionRequest(req.anonymousIdentity.id, req.params.id, decision);
+    if (!result.success) {
+      return res.status(result.status || 400).json({ success: false, error: result.error });
+    }
+    res.json(result);
+  } catch (err) {
+    console.error('Error responding to Soul Connection request:', err);
+    res.status(500).json({ success: false, error: 'Failed to respond to request.' });
+  }
+});
+
+app.get('/api/soul-connections/:token/messages', requireAnonymousAuth, async (req, res) => {
+  try {
+    const result = await getSoulConnectionMessages(req.anonymousIdentity.id, req.params.token);
+    if (!result.success) {
+      return res.status(result.status || 400).json({ success: false, error: result.error });
+    }
+    res.json(result);
+  } catch (err) {
+    console.error('Error loading Soul messages:', err);
+    res.status(500).json({ success: false, error: 'Failed to load messages.' });
+  }
+});
+
+app.post('/api/soul-connections/:token/messages', requireAnonymousAuth, async (req, res) => {
+  try {
+    const { text = '' } = req.body || {};
+    const result = await sendSoulMessage(req.anonymousIdentity.id, req.params.token, text);
+    if (!result.success) {
+      return res.status(result.status || 400).json({ success: false, error: result.error });
+    }
+    res.status(201).json(result);
+  } catch (err) {
+    console.error('Error sending Soul message:', err);
+    res.status(500).json({ success: false, error: 'Failed to send message.' });
+  }
+});
+
+app.delete('/api/soul-connections/:token/messages/:msgId', requireAnonymousAuth, async (req, res) => {
+  try {
+    const result = await deleteSoulMessage(req.anonymousIdentity.id, req.params.token, req.params.msgId);
+    if (!result.success) {
+      return res.status(result.status || 400).json({ success: false, error: result.error });
+    }
+    res.json(result);
+  } catch (err) {
+    console.error('Error deleting Soul message:', err);
+    res.status(500).json({ success: false, error: 'Failed to delete message.' });
+  }
+});
+
+app.delete('/api/soul-connections/:token', requireAnonymousAuth, async (req, res) => {
+  try {
+    const result = await disconnectSoulConnection(req.anonymousIdentity.id, req.params.token);
+    if (!result.success) {
+      return res.status(result.status || 400).json({ success: false, error: result.error });
+    }
+    res.json(result);
+  } catch (err) {
+    console.error('Error disconnecting Soul Connection:', err);
+    res.status(500).json({ success: false, error: 'Failed to disconnect.' });
+  }
+});
+
+// -------------------------------------------------------------
+// PRIORITY 6: SOUL BADGES & ACHIEVEMENTS
+// -------------------------------------------------------------
+
+app.get('/api/my-echo/achievements', requireAnonymousAuth, async (req, res) => {
+  try {
+    const achievements = await evaluateAndGetAchievements(req.anonymousIdentity.id, { publicOnly: false });
+    res.json({ success: true, achievements });
+  } catch (err) {
+    console.error('Error evaluating achievements:', err);
+    res.status(500).json({ success: false, error: 'Failed to load achievements.' });
+  }
+});
+
+app.patch('/api/my-echo/achievements/visibility', requireAnonymousAuth, async (req, res) => {
+  try {
+    const result = await updateAchievementVisibility(req.anonymousIdentity.id, req.body || {});
+    res.json(result);
+  } catch (err) {
+    console.error('Error updating achievement visibility:', err);
+    res.status(500).json({ success: false, error: 'Failed to update achievement visibility.' });
   }
 });
 
@@ -1192,6 +1503,62 @@ app.delete('/api/admin/comments/:id', requireAdminAuth, async (req, res) => {
   } catch (err) {
     console.error('Error deleting comment:', err);
     res.status(500).json({ error: 'Failed to delete comment.' });
+  }
+});
+
+/**
+ * Admin: Profile Reports & Moderation Actions
+ */
+app.get('/api/admin/profile-reports', requireAdminAuth, async (req, res) => {
+  try {
+    const filter = req.query.status || 'all';
+    const reports = await getAdminProfileReports(filter);
+    res.json({ success: true, reports });
+  } catch (err) {
+    console.error('Error loading profile reports:', err);
+    res.status(500).json({ error: 'Failed to load profile reports.' });
+  }
+});
+
+app.post('/api/admin/profiles/:username/action', requireAdminAuth, async (req, res) => {
+  try {
+    const { action } = req.body || {};
+    const result = await handleAdminProfileAction(req.params.username, action);
+    if (!result.success) {
+      return res.status(400).json(result);
+    }
+    res.json(result);
+  } catch (err) {
+    console.error('Error applying profile moderation action:', err);
+    res.status(500).json({ error: 'Failed to update profile moderation state.' });
+  }
+});
+
+/**
+ * Admin: Echo Moment Reports & Moderation Actions
+ */
+app.get('/api/admin/moment-reports', requireAdminAuth, async (req, res) => {
+  try {
+    const filter = req.query.status || 'all';
+    const reports = await getAdminMomentReports(filter);
+    res.json({ success: true, reports });
+  } catch (err) {
+    console.error('Error loading moment reports:', err);
+    res.status(500).json({ error: 'Failed to load moment reports.' });
+  }
+});
+
+app.post('/api/admin/moments/:id/action', requireAdminAuth, async (req, res) => {
+  try {
+    const { action } = req.body || {};
+    const result = await handleAdminMomentAction(req.params.id, action);
+    if (!result.success) {
+      return res.status(400).json(result);
+    }
+    res.json(result);
+  } catch (err) {
+    console.error('Error applying moment moderation action:', err);
+    res.status(500).json({ error: 'Failed to update Echo Moment moderation state.' });
   }
 });
 
