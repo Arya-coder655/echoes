@@ -401,7 +401,7 @@ app.get('/api/echoes/:id', async (req, res) => {
         return res.status(404).json({ error: 'Echo not found' });
       }
     }
-    const echo = await getEchoById(req.params.id);
+    const echo = await getEchoById(req.params.id, viewerIdentityId);
     if (!echo) {
       return res.status(404).json({ error: 'Echo not found' });
     }

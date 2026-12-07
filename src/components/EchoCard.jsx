@@ -1,28 +1,33 @@
-import React, { useState } from 'react';
-import { 
-  Heart, 
-  MessageCircle, 
-  Share2, 
-  Bookmark, 
-  Clock, 
-  User, 
-  Quote, 
-  Copy, 
-  Check, 
+import React, { useState, useEffect } from 'react';
+import {
+  Heart,
+  MessageCircle,
+  Share2,
+  Bookmark,
+  Clock,
+  User,
+  Quote,
+  Copy,
+  Check,
   Maximize2,
   Flag,
   MoreHorizontal,
   ShieldBan,
   VolumeX,
   HeartHandshake,
-  Send
+  Send,
+  Loader2,
+  X
 } from 'lucide-react';
 import { THEME_PALETTES } from '../data/initialEchoes';
 import {
   blockUserInDb,
   muteUserInDb,
-  sendSoulConnectionRequestInDb
+  sendSoulConnectionRequestInDb,
+  respondToConnectionRequestInDb
 } from '../utils/api';
+
+const MESSAGE_PREVIEW_LIMIT = 260;
 
 function formatRelativeTime(timestamp) {
   if (!timestamp) return 'Just now';
@@ -37,12 +42,24 @@ function formatRelativeTime(timestamp) {
   return new Date(timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
+function getInitialConnState(echo) {
+  const status =
+    echo?.connectionStatus ||
+    (echo?.isOwnEcho ? 'own' : echo?.canConnect === false ? 'unavailable' : 'none');
+  return {
+    status,
+    requestId: echo?.connectionRequestId || null,
+    token: echo?.connectionToken || null
+  };
+}
+
 function EchoCard({
   echo,
   onLike,
   onOpenComments,
   onOpenShare,
   onOpenReport,
+  onOpenConnection,
   isBookmarked,
   onToggleBookmark,
   onToast
@@ -50,13 +67,25 @@ function EchoCard({
   const [copiedQuote, setCopiedQuote] = useState(false);
   const [imageModalOpen, setImageModalOpen] = useState(false);
   const [heartAnim, setHeartAnim] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
+
   const [cardMenuOpen, setCardMenuOpen] = useState(false);
   const [connectBoxOpen, setConnectBoxOpen] = useState(false);
   const [connectNote, setConnectNote] = useState('');
-  const [sendingConnect, setSendingConnect] = useState(false);
-  const [connectRequested, setConnectRequested] = useState(false);
+  const [connActionLoading, setConnActionLoading] = useState(false);
+  const [connState, setConnState] = useState(() => getInitialConnState(echo));
+
+  useEffect(() => {
+    setConnState(getInitialConnState(echo));
+  }, [echo?.connectionStatus, echo?.connectionRequestId, echo?.connectionToken, echo?.isOwnEcho, echo?.canConnect]);
 
   const theme = THEME_PALETTES.find((t) => t.id === echo.themeId) || THEME_PALETTES[0];
+  const fullMessage = echo.message || '';
+  const isLongMessage = fullMessage.length > MESSAGE_PREVIEW_LIMIT;
+  const displayedMessage =
+    isLongMessage && !isExpanded
+      ? `${fullMessage.slice(0, MESSAGE_PREVIEW_LIMIT).trimEnd()}…`
+      : fullMessage;
 
   const handleHeartClick = () => {
     setHeartAnim(true);
@@ -70,6 +99,55 @@ function EchoCard({
     setCopiedQuote(true);
     onToast('Quote copied to clipboard!');
     setTimeout(() => setCopiedQuote(false), 2000);
+  };
+
+  const handleSendConnect = async (customNote = '') => {
+    if (connActionLoading || connState.status !== 'none') return;
+    setConnActionLoading(true);
+    try {
+      const res = await sendSoulConnectionRequestInDb(echo.id, customNote.trim());
+      if (res.success) {
+        setConnState({ status: 'pending_sent', requestId: res.requestId || null, token: null });
+        setConnectBoxOpen(false);
+        setConnectNote('');
+        onToast?.('Soul Connection request sent anonymously.');
+        window.dispatchEvent(new CustomEvent('echoes:connections-updated'));
+      } else {
+        if (res.status === 409) {
+          setConnState((prev) => ({
+            ...prev,
+            status: res.error?.includes('already share') ? 'connected' : 'pending_sent'
+          }));
+        } else if (res.status === 403 || res.status === 429) {
+          setConnState({ status: 'unavailable', requestId: null, token: null });
+        }
+        onToast?.(res.error || 'Could not send connection request.');
+      }
+    } finally {
+      setConnActionLoading(false);
+    }
+  };
+
+  const handleRespondIncoming = async (decision) => {
+    if (connActionLoading || !connState.requestId) return;
+    setConnActionLoading(true);
+    try {
+      const res = await respondToConnectionRequestInDb(connState.requestId, decision);
+      if (res.success) {
+        if (decision === 'accept') {
+          setConnState({ status: 'connected', requestId: null, token: res.connectionToken || null });
+          onToast?.('Soul Connection accepted! Tap Connected to chat.');
+        } else {
+          setConnState({ status: 'unavailable', requestId: null, token: null });
+          onToast?.('Connection request declined.');
+        }
+        window.dispatchEvent(new CustomEvent('echoes:connections-updated'));
+      } else {
+        onToast?.(res.error || 'Could not respond to connection request.');
+      }
+    } finally {
+      setConnActionLoading(false);
+    }
   };
 
   const getCategoryTitle = (cat) => {
@@ -89,7 +167,7 @@ function EchoCard({
   return (
     <>
       <article
-        className="echo-card"
+        className={`echo-card ${cardMenuOpen ? 'menu-open' : ''}`}
         id={echo.id}
         style={{
           '--theme-color': theme.color,
@@ -99,7 +177,6 @@ function EchoCard({
           '--theme-glow': theme.glow
         }}
       >
-        {/* Subtle glowing ambient accent on top */}
         <div className="echo-card-top-glow" />
 
         {/* Card Header */}
@@ -117,9 +194,10 @@ function EchoCard({
               {formatRelativeTime(echo.timestamp)}
             </span>
             <button
+              type="button"
               onClick={() => onToggleBookmark(echo.id)}
               className={`echo-bookmark-btn ${isBookmarked ? 'saved' : ''}`}
-              title={isBookmarked ? "Remove from saved echoes" : "Save this echo"}
+              title={isBookmarked ? 'Remove from saved echoes' : 'Save this echo'}
               aria-label="Bookmark echo"
             >
               <Bookmark size={16} fill={isBookmarked ? 'currentColor' : 'none'} />
@@ -135,21 +213,30 @@ function EchoCard({
           </div>
         )}
 
-        {/* Card Body / Message */}
+        {/* Card Body / Message with Read More */}
         <div className="echo-card-body">
-          <Quote className="quote-mark" size={24} />
-          <p className="echo-message-text">{echo.message}</p>
+          <Quote className="quote-mark" size={22} />
+          <p className="echo-message-text">{displayedMessage}</p>
+          {isLongMessage && (
+            <button
+              type="button"
+              className="echo-read-more-btn"
+              onClick={() => setIsExpanded((v) => !v)}
+            >
+              {isExpanded ? 'Show less' : 'Read more'}
+            </button>
+          )}
         </div>
 
         {/* Optional User Attached Image */}
         {echo.image && (
           <div className="echo-image-container" onClick={() => setImageModalOpen(true)}>
-            <img 
-              src={echo.image} 
-              alt="Echo attachment" 
-              className="echo-attached-img" 
-              loading="lazy" 
-              decoding="async" 
+            <img
+              src={echo.image}
+              alt="Echo attachment"
+              className="echo-attached-img"
+              loading="lazy"
+              decoding="async"
             />
             <div className="image-zoom-overlay">
               <Maximize2 size={16} />
@@ -158,174 +245,248 @@ function EchoCard({
           </div>
         )}
 
-        {/* Card Actions Footer */}
+        {/* Card Actions Footer: Felt · Replies · Connect · Share · More */}
         <div className="echo-card-footer">
           <div className="footer-left-actions">
-            {/* Heart / Felt this */}
+            {/* ❤️ Felt */}
             <button
+              type="button"
               onClick={handleHeartClick}
               className={`action-pill like-pill ${echo.liked ? 'felt' : ''} ${heartAnim ? 'heart-burst' : ''}`}
-              title={echo.liked ? "You felt this" : "I felt this"}
+              title={echo.liked ? 'You felt this' : 'I felt this'}
             >
-              <Heart size={16} fill={echo.liked ? 'currentColor' : 'none'} />
+              <Heart size={15} fill={echo.liked ? 'currentColor' : 'none'} />
               <span className="action-counter">{echo.likes || 0}</span>
               <span className="action-label">Felt</span>
             </button>
 
-            {/* Comments */}
+            {/* 💬 Replies */}
             <button
+              type="button"
               onClick={() => onOpenComments(echo)}
               className="action-pill comment-pill"
               title="Read or add reflections"
             >
-              <MessageCircle size={16} />
+              <MessageCircle size={15} />
               <span className="action-counter">{(echo.comments && echo.comments.length) || 0}</span>
               <span className="action-label">Replies</span>
             </button>
+
+            {/* ♡ Connect & Connection Lifecycle States */}
+            {connState.status === 'none' && (
+              <button
+                type="button"
+                onClick={() => handleSendConnect('')}
+                disabled={connActionLoading}
+                className="action-pill connect-pill"
+                title="Send anonymous Soul Connection request"
+                aria-label="Connect"
+              >
+                {connActionLoading ? (
+                  <Loader2 size={14} className="spin" />
+                ) : (
+                  <HeartHandshake size={15} />
+                )}
+                <span className="connect-label">{connActionLoading ? 'Sending…' : 'Connect'}</span>
+              </button>
+            )}
+
+            {connState.status === 'pending_sent' && (
+              <button
+                type="button"
+                disabled
+                className="action-pill connect-pill sent"
+                title="Soul Connection request pending response"
+                aria-label="Request Sent"
+              >
+                <Check size={14} />
+                <span className="connect-label">Request Sent</span>
+              </button>
+            )}
+
+            {connState.status === 'pending_received' && (
+              <div className="connect-respond-group" role="group" aria-label="Incoming Soul Connection request">
+                <button
+                  type="button"
+                  disabled={connActionLoading}
+                  onClick={() => handleRespondIncoming('accept')}
+                  className="action-pill connect-pill accept"
+                  title="Accept Soul Connection request"
+                >
+                  {connActionLoading ? <Loader2 size={13} className="spin" /> : <Check size={14} />}
+                  <span className="connect-label">Accept</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={connActionLoading}
+                  onClick={() => handleRespondIncoming('decline')}
+                  className="action-pill connect-pill decline"
+                  title="Decline Soul Connection request"
+                  aria-label="Decline"
+                >
+                  <X size={14} />
+                  <span className="connect-label">Decline</span>
+                </button>
+              </div>
+            )}
+
+            {connState.status === 'connected' && (
+              <button
+                type="button"
+                onClick={() => onOpenConnection?.(connState.token)}
+                className="action-pill connect-pill connected"
+                title="Open your mutual Soul Connection"
+                aria-label="Connected"
+              >
+                <HeartHandshake size={15} />
+                <span className="connect-label">Connected</span>
+              </button>
+            )}
+
+            {connState.status === 'unavailable' && (
+              <button
+                type="button"
+                disabled
+                className="action-pill connect-pill unavailable"
+                title="Soul Connection unavailable for this Echo"
+                aria-label="Unavailable"
+              >
+                <HeartHandshake size={14} />
+                <span className="connect-label">Unavailable</span>
+              </button>
+            )}
           </div>
 
           <div className="footer-right-actions">
-            {/* Quick Copy Quote */}
-            <button
-              onClick={handleCopyQuote}
-              className="action-icon-btn"
-              title="Copy quote text"
-            >
-              {copiedQuote ? <Check size={16} className="text-emerald-400" /> : <Copy size={16} />}
-            </button>
-
             {/* Share */}
             <button
+              type="button"
               onClick={() => onOpenShare(echo)}
               className="action-pill share-pill"
               title="Share this echo"
+              aria-label="Share echo"
             >
-              <Share2 size={16} />
+              <Share2 size={15} />
               <span className="action-counter">{echo.shares || 0}</span>
+              <span className="action-label">Share</span>
             </button>
 
-            {/* Report Content */}
-            <button
-              onClick={() => onOpenReport && onOpenReport(echo)}
-              className="action-icon-btn report-flag-btn"
-              title="Report inappropriate content or spam"
-              aria-label="Report echo"
-            >
-              <Flag size={15} />
-            </button>
-
-            {/* Safety & Soul Connection Options */}
-            {!echo.isOwnEcho && (
-              <div className="echo-detail-menu-wrap">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setCardMenuOpen((o) => !o);
-                  }}
-                  className="action-icon-btn"
-                  title="Connection & safety options"
-                  aria-label="Echo options"
+            {/* More Options Menu */}
+            <div className="echo-detail-menu-wrap">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setCardMenuOpen((o) => !o);
+                }}
+                className="action-icon-btn more-actions-btn"
+                title="More actions"
+                aria-label="More"
+              >
+                <MoreHorizontal size={16} />
+              </button>
+              {cardMenuOpen && (
+                <div
+                  className="safety-dropdown-menu"
+                  onMouseLeave={() => setCardMenuOpen(false)}
+                  onClick={(e) => e.stopPropagation()}
                 >
-                  <MoreHorizontal size={16} />
-                </button>
-                {cardMenuOpen && (
-                  <div
-                    className="safety-dropdown-menu"
-                    onMouseLeave={() => setCardMenuOpen(false)}
-                    onClick={(e) => e.stopPropagation()}
+                  {connState.status === 'none' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCardMenuOpen(false);
+                        setConnectBoxOpen((v) => !v);
+                      }}
+                    >
+                      <HeartHandshake size={14} />
+                      <span>Connect with a Note</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCardMenuOpen(false);
+                      handleCopyQuote();
+                    }}
                   >
-                    {echo.canConnect !== false && (
+                    {copiedQuote ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+                    <span>Copy Quote</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCardMenuOpen(false);
+                      onOpenReport && onOpenReport(echo);
+                    }}
+                  >
+                    <Flag size={14} />
+                    <span>Report Echo</span>
+                  </button>
+                  {!echo.isOwnEcho && echo.canBlockOrMute !== false && (
+                    <>
                       <button
                         type="button"
-                        disabled={connectRequested}
-                        onClick={() => {
+                        onClick={async () => {
                           setCardMenuOpen(false);
-                          setConnectBoxOpen((v) => !v);
+                          const res = await muteUserInDb('echo', echo.id);
+                          if (res.success) {
+                            onToast?.('Author muted quietly.');
+                            window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
+                          } else {
+                            onToast?.(res.error || 'Could not mute this author.');
+                          }
                         }}
                       >
-                        <HeartHandshake size={14} />
-                        <span>{connectRequested ? 'Request Sent' : 'Connect Through This Echo'}</span>
+                        <VolumeX size={14} />
+                        <span>Mute Author</span>
                       </button>
-                    )}
-                    {echo.canBlockOrMute !== false && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            setCardMenuOpen(false);
-                            const res = await muteUserInDb('echo', echo.id);
-                            if (res.success) {
-                              onToast?.('Author muted quietly.');
-                              window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
-                            } else {
-                              onToast?.(res.error || 'Could not mute this author.');
-                            }
-                          }}
-                        >
-                          <VolumeX size={14} />
-                          <span>Mute Author</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="danger"
-                          onClick={async () => {
-                            setCardMenuOpen(false);
-                            const res = await blockUserInDb('echo', echo.id);
-                            if (res.success) {
-                              onToast?.('Author blocked safely. Their Echoes are now hidden.');
-                              window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
-                            } else {
-                              onToast?.(res.error || 'Could not block this author.');
-                            }
-                          }}
-                        >
-                          <ShieldBan size={14} />
-                          <span>Block Author</span>
-                        </button>
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
+                      <button
+                        type="button"
+                        className="danger"
+                        onClick={async () => {
+                          setCardMenuOpen(false);
+                          const res = await blockUserInDb('echo', echo.id);
+                          if (res.success) {
+                            setConnState({ status: 'unavailable', requestId: null, token: null });
+                            onToast?.('Author blocked safely. Their Echoes are now hidden.');
+                            window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
+                          } else {
+                            onToast?.(res.error || 'Could not block this author.');
+                          }
+                        }}
+                      >
+                        <ShieldBan size={14} />
+                        <span>Block Author</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Inline Connect Through This Echo Drawer */}
-        {connectBoxOpen && !connectRequested && (
+        {/* Optional Note Drawer (from More -> Connect with a Note) */}
+        {connectBoxOpen && connState.status === 'none' && (
           <div className="echo-connect-drawer card-inline" onClick={(e) => e.stopPropagation()}>
-            <p>Send a gentle anonymous request to connect over this Echo.</p>
+            <p>Add an optional gentle intro note to your Soul Connection request:</p>
             <div className="echo-connect-input-row">
               <input
                 type="text"
                 maxLength={280}
                 value={connectNote}
                 onChange={(e) => setConnectNote(e.target.value)}
-                placeholder="Optional note: “Your words resonated deeply…”"
+                placeholder="“Your words resonated deeply with me…”"
               />
               <button
                 type="button"
                 className="myecho-btn-primary compact"
-                disabled={sendingConnect}
-                onClick={async () => {
-                  setSendingConnect(true);
-                  try {
-                    const res = await sendSoulConnectionRequestInDb(echo.id, connectNote.trim());
-                    if (res.success) {
-                      setConnectRequested(true);
-                      setConnectBoxOpen(false);
-                      onToast?.('Soul Connection request sent anonymously.');
-                    } else {
-                      onToast?.(res.error || 'Could not send request.');
-                    }
-                  } finally {
-                    setSendingConnect(false);
-                  }
-                }}
+                disabled={connActionLoading}
+                onClick={() => handleSendConnect(connectNote)}
               >
-                <Send size={13} />
-                <span>{sendingConnect ? 'Sending...' : 'Connect'}</span>
+                {connActionLoading ? <Loader2 size={13} className="spin" /> : <Send size={13} />}
+                <span>{connActionLoading ? 'Sending…' : 'Send Request'}</span>
               </button>
             </div>
           </div>
@@ -337,7 +498,7 @@ function EchoCard({
         <div className="image-modal-backdrop" onClick={() => setImageModalOpen(false)}>
           <div className="image-modal-content" onClick={(e) => e.stopPropagation()}>
             <img src={echo.image} alt="Enlarged attachment" className="image-modal-img" decoding="async" />
-            <button className="image-modal-close" onClick={() => setImageModalOpen(false)}>
+            <button type="button" className="image-modal-close" onClick={() => setImageModalOpen(false)}>
               &times;
             </button>
           </div>

@@ -1160,3 +1160,348 @@
     animation: none !important;
   }
 }
+
+/* =====================================================================
+   UNIVERSAL FEED RESPONSIVE GRID & SOUL CONNECTION CARD SYSTEM
+   Overrides legacy CSS multi-column masonry for reliable zero-overlap layout
+   ===================================================================== */
+
+.echoes-feed-stream {
+  width: 100%;
+}
+
+/* Desktop (>= 1200px): Balanced 3-Column CSS Grid */
+.main-content-wrapper {
+  max-width: 1440px !important;
+  width: 100%;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+.toast-notification-wrap {
+  max-width: 92vw;
+}
+
+.toast-pill {
+  max-width: min(92vw, 440px);
+  width: max-content;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.echoes-grid {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 24px !important;
+  column-count: initial !important;
+  column-gap: initial !important;
+  align-items: start;
+  width: 100%;
+}
+
+@supports (grid-template-rows: masonry) {
+  .echoes-grid {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    grid-template-rows: initial !important;
+    gap: 24px !important;
+    column-count: initial !important;
+    column-gap: initial !important;
+  }
+}
+
+.echo-card {
+  display: flex !important;
+  flex-direction: column;
+  width: 100% !important;
+  margin-bottom: 0 !important;
+  padding: 22px 22px 18px !important;
+  overflow: visible !important;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.echo-card.menu-open {
+  z-index: 35 !important;
+}
+
+.echo-card-top-glow {
+  border-top-left-radius: var(--radius-lg, 20px);
+  border-top-right-radius: var(--radius-lg, 20px);
+}
+
+.echo-recipient-row {
+  min-width: 0;
+}
+
+.echo-recipient-text {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.echo-message-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.echo-read-more-btn {
+  margin-top: 8px;
+  padding: 4px 0;
+  background: transparent;
+  border: none;
+  color: #ff9e85;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+
+.echo-read-more-btn:hover {
+  color: #ffffff;
+  text-decoration: underline;
+}
+
+.echo-image-container {
+  max-height: 340px;
+}
+
+.echo-attached-img {
+  width: 100%;
+  height: auto;
+  max-height: 340px;
+  object-fit: contain;
+}
+
+/* Action Bar & Visible Soul Connection States */
+.echo-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 14px;
+  margin-top: auto;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.footer-left-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.footer-right-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.action-pill,
+.action-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.echo-card-footer .action-pill {
+  padding: 5px 9px;
+  font-size: 0.78rem;
+  gap: 4px;
+}
+
+.action-pill svg,
+.action-icon-btn svg {
+  flex-shrink: 0;
+}
+
+.action-icon-btn.more-actions-btn {
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle);
+}
+
+.action-icon-btn.more-actions-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* Soul Connection Interactive Pills */
+.connect-pill {
+  background: rgba(255, 112, 79, 0.12);
+  border-color: rgba(255, 112, 79, 0.34);
+  color: #ffab96;
+}
+
+.connect-pill:hover:not(:disabled) {
+  background: rgba(252, 41, 4, 0.22);
+  border-color: rgba(255, 112, 79, 0.65);
+  color: #ffffff;
+}
+
+.connect-pill.sent {
+  background: rgba(73, 53, 141, 0.24);
+  border-color: rgba(139, 92, 246, 0.45);
+  color: #d8b4fe;
+  cursor: default;
+}
+
+.connect-pill.connected {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.5);
+  color: #6ee7b7;
+}
+
+.connect-pill.connected:hover {
+  background: rgba(16, 185, 129, 0.26);
+  color: #ffffff;
+}
+
+.connect-pill.accept {
+  background: rgba(16, 185, 129, 0.2);
+  border-color: rgba(52, 211, 153, 0.55);
+  color: #6ee7b7;
+}
+
+.connect-pill.decline {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #9ca3af;
+}
+
+.connect-pill.unavailable {
+  background: rgba(255, 255, 255, 0.03);
+  border-color: rgba(255, 255, 255, 0.09);
+  color: #6b7280;
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+.connect-respond-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+/* Desktop Large (>= 1200px): Maintain clean 3-column grid even at 1920px */
+@media (min-width: 1200px) {
+  .main-content-wrapper {
+    max-width: 1440px !important;
+    padding: 0 28px 96px !important;
+  }
+
+  .echoes-grid {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 24px !important;
+  }
+}
+
+/* Tablet (768px - 1199px): Clean 2-Column CSS Grid */
+@media (max-width: 1199px) and (min-width: 768px) {
+  .main-content-wrapper {
+    padding: 0 20px 88px !important;
+  }
+
+  .echoes-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 20px !important;
+  }
+
+  .echo-card {
+    padding: 20px 18px 16px !important;
+  }
+}
+
+/* Mobile (320px - 767px): Spacious Single-Column Feed + >=44px Touch Targets */
+@media (max-width: 767px) {
+  .main-content-wrapper {
+    padding: 0 12px 84px !important;
+  }
+
+  .echoes-grid {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 16px !important;
+  }
+
+  .echo-card {
+    padding: 16px 14px 14px !important;
+    border-radius: 16px !important;
+  }
+
+  .echo-bookmark-btn {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px;
+  }
+
+  .echo-read-more-btn {
+    min-height: 44px;
+    padding: 8px 4px;
+  }
+
+  .echo-card-footer {
+    gap: 8px !important;
+    padding-top: 12px !important;
+  }
+
+  .footer-left-actions {
+    gap: 6px !important;
+  }
+
+  .footer-right-actions {
+    gap: 6px !important;
+  }
+
+  .action-pill {
+    min-height: 44px !important;
+    min-width: 44px !important;
+    padding: 8px 11px !important;
+    font-size: 0.78rem !important;
+    border-radius: 999px !important;
+  }
+
+  .action-icon-btn.more-actions-btn {
+    min-width: 44px !important;
+    min-height: 44px !important;
+  }
+}
+
+/* Extra-Narrow Phones (<= 400px, including 320px & 360px): Keep Connect label crisp, compact metadata */
+@media (max-width: 400px) {
+  .main-content-wrapper {
+    padding: 0 10px 80px !important;
+  }
+
+  .echo-card {
+    padding: 14px 12px 12px !important;
+  }
+
+  .echo-id-pill {
+    display: none;
+  }
+
+  .action-pill .action-label {
+    display: none;
+  }
+
+  .action-pill .connect-label {
+    display: inline !important;
+  }
+}

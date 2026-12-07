@@ -299,6 +299,7 @@ export default function EchoDetailModal({
                       setConnectSent(true);
                       setConnectOpen(false);
                       onToast?.('Soul Connection request sent anonymously.');
+                      window.dispatchEvent(new CustomEvent('echoes:connections-updated'));
                     } else {
                       onToast?.(res.error || 'Could not send request.');
                     }
@@ -347,15 +348,29 @@ export default function EchoDetailModal({
               <Share2 size={14} />
               <span>Share</span>
             </button>
-            {mode !== 'owner' && !echo.isOwnEcho && echo.canConnect !== false && (
+            {mode !== 'owner' && !echo.isOwnEcho && (
               <button
                 type="button"
                 className="detail-action-btn connect"
                 onClick={() => setConnectOpen((v) => !v)}
-                disabled={connectSent}
+                disabled={
+                  connectSent ||
+                  echo.connectionStatus === 'pending_sent' ||
+                  echo.connectionStatus === 'connected' ||
+                  echo.connectionStatus === 'unavailable' ||
+                  echo.canConnect === false
+                }
               >
                 <HeartHandshake size={14} />
-                <span>{connectSent ? 'Request Sent' : 'Connect Through This Echo'}</span>
+                <span>
+                  {connectSent || echo.connectionStatus === 'pending_sent'
+                    ? 'Request Sent'
+                    : echo.connectionStatus === 'connected'
+                    ? 'Connected'
+                    : echo.connectionStatus === 'unavailable' || echo.canConnect === false
+                    ? 'Unavailable'
+                    : 'Connect Through This Echo'}
+                </span>
               </button>
             )}
           </div>

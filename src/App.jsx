@@ -119,6 +119,8 @@ export default function App() {
   const [adminOpen, setAdminOpen] = useState(false);
   const [reportEchoTarget, setReportEchoTarget] = useState(null);
   const [myEchoOpen, setMyEchoOpen] = useState(false);
+  const [myEchoInitialTab, setMyEchoInitialTab] = useState(null);
+  const [myEchoInitialConnToken, setMyEchoInitialConnToken] = useState(null);
   const [publicProfileUsername, setPublicProfileUsername] = useState(() => {
     if (typeof window === 'undefined') return null;
     const pMatch = window.location.pathname.match(/\/profile\/@?([a-zA-Z0-9_.-]+)/);
@@ -202,15 +204,17 @@ export default function App() {
     // Auto-sync new posts from MySQL every 15 seconds
     const interval = setInterval(loadDatabaseEchoes, 15000);
 
-    // Refresh instantly when user switches back to the tab or updates block/mute lists
+    // Refresh instantly when user switches back to the tab or updates safety / connection states
     const handleFocus = () => loadDatabaseEchoes();
     window.addEventListener('focus', handleFocus);
     window.addEventListener('echoes:safety-updated', handleFocus);
+    window.addEventListener('echoes:connections-updated', handleFocus);
 
     return () => {
       clearInterval(interval);
       window.removeEventListener('focus', handleFocus);
       window.removeEventListener('echoes:safety-updated', handleFocus);
+      window.removeEventListener('echoes:connections-updated', handleFocus);
     };
   }, [loadDatabaseEchoes]);
 
@@ -788,6 +792,11 @@ export default function App() {
                   onOpenComments={handleOpenComments}
                   onOpenShare={handleOpenShare}
                   onOpenReport={handleOpenReport}
+                  onOpenConnection={(token) => {
+                    setMyEchoInitialTab('connections');
+                    setMyEchoInitialConnToken(token || null);
+                    setMyEchoOpen(true);
+                  }}
                   isBookmarked={bookmarks.includes(echo.id)}
                   onToggleBookmark={handleToggleBookmark}
                   onToast={showToast}
@@ -1135,8 +1144,12 @@ export default function App() {
         <Suspense fallback={<SanctuaryModalFallback />}>
           <MyEchoModal
             isOpen={myEchoOpen}
+            initialTab={myEchoInitialTab}
+            initialConnectionToken={myEchoInitialConnToken}
             onClose={() => {
               setMyEchoOpen(false);
+              setMyEchoInitialTab(null);
+              setMyEchoInitialConnToken(null);
               fetchMyEchoNotifications().then((res) => {
                 if (res && typeof res.unreadCount === 'number') setUnreadNotifsCount(res.unreadCount);
               }).catch(() => {});

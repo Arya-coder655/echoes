@@ -44,6 +44,7 @@ function formatRelativeTime(ts) {
 }
 
 export default function SoulConnectionsPanel({
+  initialConnectionToken = null,
   onToast,
   onConnectionsChanged,
   onOpenPublicProfile
@@ -52,7 +53,13 @@ export default function SoulConnectionsPanel({
   const [activeConnections, setActiveConnections] = useState([]);
   const [incomingRequests, setIncomingRequests] = useState([]);
   const [outgoingRequests, setOutgoingRequests] = useState([]);
-  const [selectedToken, setSelectedToken] = useState(null);
+  const [selectedToken, setSelectedToken] = useState(initialConnectionToken || null);
+
+  useEffect(() => {
+    if (initialConnectionToken) {
+      setSelectedToken(initialConnectionToken);
+    }
+  }, [initialConnectionToken]);
 
   const [chatData, setChatData] = useState(null);
   const [chatLoading, setChatLoading] = useState(false);
@@ -113,6 +120,7 @@ export default function SoulConnectionsPanel({
       return;
     }
     onToast?.(decision === 'accept' ? 'Soul Connection accepted.' : 'Connection request declined.');
+    window.dispatchEvent(new CustomEvent('echoes:connections-updated'));
     await loadConnections();
     if (decision === 'accept' && res.connectionToken) {
       setSelectedToken(res.connectionToken);
@@ -158,6 +166,7 @@ export default function SoulConnectionsPanel({
       onToast?.('Soul Connection gently ended.');
       setSelectedToken(null);
       setConfirmDisconnect(false);
+      window.dispatchEvent(new CustomEvent('echoes:connections-updated'));
       await loadConnections();
     } else {
       onToast?.(res.error || 'Could not disconnect.');
@@ -171,6 +180,7 @@ export default function SoulConnectionsPanel({
       if (res.success) {
         onToast?.('Soul blocked safely. This connection has been closed.');
         setSelectedToken(null);
+        window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
         await loadConnections();
       } else {
         onToast?.(res.error || 'Could not block.');

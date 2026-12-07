@@ -213,6 +213,11 @@ async function run() {
     // =========================================================================
     // PRIORITY 4: SOUL CONNECTIONS & MESSAGING + ANTI-SPAM + BLOCK DISCONNECT
     // =========================================================================
+    // Check initial feed connectionStatus = 'none' for C and 'own' for A
+    const feedBeforeReqC = await reqJson(`${base}/echoes`, { headers: headersC });
+    const echoAForC = feedBeforeReqC.json.find((e) => e.id === echoAId);
+    assert.strictEqual(echoAForC.connectionStatus, 'none', 'Eligible feed echo must report connectionStatus=none');
+
     const connReq = await reqJson(`${base}/soul-connections/request`, {
       method: 'POST',
       headers: headersC,
@@ -220,6 +225,10 @@ async function run() {
     });
     assert.strictEqual(connReq.status, 201);
     connRequestId = connReq.json.requestId;
+
+    // Verify feed returns pending_sent for C and pending_received for A (via reverse check on echoC if needed, or checking pending_sent on echoA)
+    const feedPendingC = await reqJson(`${base}/echoes`, { headers: headersC });
+    assert.strictEqual(feedPendingC.json.find((e) => e.id === echoAId).connectionStatus, 'pending_sent');
 
     // Duplicate request blocked
     const dupConnReq = await reqJson(`${base}/soul-connections/request`, {
@@ -246,6 +255,12 @@ async function run() {
     assert.strictEqual(acceptResp.status, 200);
     const connToken = acceptResp.json.connectionToken;
     assert.ok(connToken.startsWith('conn_'));
+
+    // Verify feed returns connected + token for C
+    const feedConnectedC = await reqJson(`${base}/echoes`, { headers: headersC });
+    const connectedEchoA = feedConnectedC.json.find((e) => e.id === echoAId);
+    assert.strictEqual(connectedEchoA.connectionStatus, 'connected');
+    assert.strictEqual(connectedEchoA.connectionToken, connToken);
 
     // Send & Delete Soul Message (strictly authorized)
     const msgSend = await reqJson(`${base}/soul-connections/${connToken}/messages`, {

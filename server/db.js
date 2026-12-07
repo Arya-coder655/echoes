@@ -12,6 +12,8 @@ export const dbConfig = {
   database: process.env.DB_NAME || 'echoes_of_the_heart',
   waitForConnections: true,
   connectionLimit: 10,
+  enableKeepAlive: true,
+  keepAliveInitialDelay: 10000,
   queueLimit: 0,
   charset: 'utf8mb4',
   ssl: process.env.DB_SSL === 'true' ? { minVersion: 'TLSv1.2', rejectUnauthorized: true } : undefined
@@ -19,19 +21,42 @@ export const dbConfig = {
 
 export const pool = mysql.createPool(dbConfig);
 
+// Resilient retry on transient TiDB Serverless socket resets for read queries
+const rawPoolQuery = pool.query.bind(pool);
+pool.query = async (...args) => {
+  try {
+    return await rawPoolQuery(...args);
+  } catch (err) {
+    const sql = args[0];
+    if (
+      (err?.code === 'ECONNRESET' || err?.code === 'PROTOCOL_CONNECTION_LOST' || err?.code === 'ETIMEDOUT') &&
+      typeof sql === 'string' &&
+      /^\s*SELECT\b/i.test(sql)
+    ) {
+      return await rawPoolQuery(...args);
+    }
+    throw err;
+  }
+};
+
+let _initPromise = null;
+
 /**
- * Initialize MySQL Database & Tables
+ * Initialize MySQL Database & Tables (deduplicated across concurrent callers)
  */
 export async function initDatabase() {
-  try {
-    // 1. Connect without selecting database to ensure database schema exists
-    const initConn = await mysql.createConnection({
-      host: dbConfig.host,
-      port: dbConfig.port,
-      user: dbConfig.user,
-      password: dbConfig.password,
-      ssl: dbConfig.ssl
-    });
+  if (_initPromise) return _initPromise;
+  _initPromise = (async () => {
+    try {
+      // 1. Connect without selecting database to ensure database schema exists
+      const initConn = await mysql.createConnection({
+        host: dbConfig.host,
+        port: dbConfig.port,
+        user: dbConfig.user,
+        password: dbConfig.password,
+        connectTimeout: 20000,
+        ssl: dbConfig.ssl
+      });
 
     await initConn.query(`
       CREATE DATABASE IF NOT EXISTS \`${dbConfig.database}\`
@@ -430,9 +455,12 @@ export async function initDatabase() {
     console.log(`🐬 MySQL Connected! Database: \`${dbConfig.database}\` on port ${dbConfig.port}`);
     return true;
   } catch (err) {
+    _initPromise = null;
     console.error('❌ MySQL Initialization Failed:', err.message);
     throw err;
   }
+  })();
+  return _initPromise;
 }
 
 /**
@@ -613,6 +641,145 @@ async function seedInitialData() {
 /**
  * Fetch all echoes from MySQL
  */
+/**
+ * Resolve per-author Soul Connection states for a viewer without exposing internal identity IDs.
+ */
+async function getViewerConnectionStateLookup(viewerIdentityId) {
+  if (!viewerIdentityId) {
+    return (authorId) => ({
+      isOwnEcho: false,
+      canConnect: Boolean(authorId),
+      connectionStatus: authorId ? 'none' : 'unavailable',
+      connectionRequestId: null,
+      connectionToken: null
+    });
+  }
+
+  const now = Date.now();
+  const [{ blockedByMe, blockedMe }, [connRows], [reqRows]] = await Promise.all([
+    getBlockAndMuteSets(viewerIdentityId),
+    pool.query(
+      `SELECT token, participant_a, participant_b, status, updated_at
+       FROM soul_connections
+       WHERE participant_a = ? OR participant_b = ?
+       ORDER BY updated_at DESC`,
+      [viewerIdentityId, viewerIdentityId]
+    ).catch(() => [[]]),
+    pool.query(
+      `SELECT id, sender_id, recipient_id, status, updated_at
+       FROM soul_connection_requests
+       WHERE sender_id = ? OR recipient_id = ?
+       ORDER BY updated_at DESC`,
+      [viewerIdentityId, viewerIdentityId]
+    ).catch(() => [[]])
+  ]);
+
+  const blockedSet = new Set([...blockedByMe, ...blockedMe]);
+  const connByPartner = new Map();
+  for (const c of connRows) {
+    const partnerId = c.participant_a === viewerIdentityId ? c.participant_b : c.participant_a;
+    if (!connByPartner.has(partnerId) || c.status === 'active') {
+      connByPartner.set(partnerId, c);
+    }
+  }
+
+  const pendingReqByPartner = new Map();
+  const declinedPartners = new Set();
+  for (const r of reqRows) {
+    const partnerId = r.sender_id === viewerIdentityId ? r.recipient_id : r.sender_id;
+    if (r.status === 'pending' && !pendingReqByPartner.has(partnerId)) {
+      pendingReqByPartner.set(partnerId, r);
+    } else if (
+      r.status === 'declined' &&
+      r.sender_id === viewerIdentityId &&
+      Number(r.updated_at) > now - 24 * 60 * 60 * 1000
+    ) {
+      declinedPartners.add(partnerId);
+    }
+  }
+
+  return (authorId) => {
+    if (!authorId) {
+      return {
+        isOwnEcho: false,
+        canConnect: false,
+        connectionStatus: 'unavailable',
+        connectionRequestId: null,
+        connectionToken: null
+      };
+    }
+    if (authorId === viewerIdentityId) {
+      return {
+        isOwnEcho: true,
+        canConnect: false,
+        connectionStatus: 'own',
+        connectionRequestId: null,
+        connectionToken: null
+      };
+    }
+    if (blockedSet.has(authorId)) {
+      return {
+        isOwnEcho: false,
+        canConnect: false,
+        connectionStatus: 'unavailable',
+        connectionRequestId: null,
+        connectionToken: null
+      };
+    }
+
+    const conn = connByPartner.get(authorId);
+    if (conn) {
+      if (conn.status === 'active') {
+        return {
+          isOwnEcho: false,
+          canConnect: false,
+          connectionStatus: 'connected',
+          connectionRequestId: null,
+          connectionToken: conn.token
+        };
+      }
+      if (conn.status === 'disconnected') {
+        return {
+          isOwnEcho: false,
+          canConnect: false,
+          connectionStatus: 'unavailable',
+          connectionRequestId: null,
+          connectionToken: null
+        };
+      }
+    }
+
+    const req = pendingReqByPartner.get(authorId);
+    if (req) {
+      return {
+        isOwnEcho: false,
+        canConnect: false,
+        connectionStatus: req.sender_id === viewerIdentityId ? 'pending_sent' : 'pending_received',
+        connectionRequestId: req.id,
+        connectionToken: null
+      };
+    }
+
+    if (declinedPartners.has(authorId)) {
+      return {
+        isOwnEcho: false,
+        canConnect: false,
+        connectionStatus: 'unavailable',
+        connectionRequestId: null,
+        connectionToken: null
+      };
+    }
+
+    return {
+      isOwnEcho: false,
+      canConnect: true,
+      connectionStatus: 'none',
+      connectionRequestId: null,
+      connectionToken: null
+    };
+  };
+}
+
 export async function getAllEchoes({ category = 'all', search = '', sortBy = 'newest', includeReported = false, viewerIdentityId = null } = {}) {
   let sql = 'SELECT * FROM echoes';
   const conditions = [];
@@ -715,28 +882,32 @@ export async function getAllEchoes({ category = 'all', search = '', sortBy = 'ne
     });
   }
 
-  return visibleEchoes.map((row) => ({
-    id: row.id,
-    name: row.name,
-    category: row.category,
-    message: row.message,
-    image: row.image || '',
-    likes: row.likes || 0,
-    shares: row.shares || 0,
-    themeId: row.themeId,
-    timestamp: Number(row.timestamp),
-    reported: Boolean(row.reported),
-    reportCount: row.report_count || 0,
-    isOwnEcho: Boolean(viewerIdentityId && row.author_id === viewerIdentityId),
-    canConnect: Boolean(row.author_id && (!viewerIdentityId || row.author_id !== viewerIdentityId)),
-    comments: commentsMap[row.id] || []
-  }));
+  const resolveConnState = await getViewerConnectionStateLookup(viewerIdentityId);
+
+  return visibleEchoes.map((row) => {
+    const connMeta = resolveConnState(row.author_id);
+    return {
+      id: row.id,
+      name: row.name,
+      category: row.category,
+      message: row.message,
+      image: row.image || '',
+      likes: row.likes || 0,
+      shares: row.shares || 0,
+      themeId: row.themeId,
+      timestamp: Number(row.timestamp),
+      reported: Boolean(row.reported),
+      reportCount: row.report_count || 0,
+      ...connMeta,
+      comments: commentsMap[row.id] || []
+    };
+  });
 }
 
 /**
  * Get single echo by ID
  */
-export async function getEchoById(id) {
+export async function getEchoById(id, viewerIdentityId = null) {
   const [rows] = await pool.query('SELECT * FROM echoes WHERE id = ?', [id]);
   if (!rows || rows.length === 0) return null;
   const row = rows[0];
@@ -785,6 +956,9 @@ export async function getEchoById(id) {
     };
   });
 
+  const resolveConnState = await getViewerConnectionStateLookup(viewerIdentityId);
+  const connMeta = resolveConnState(row.author_id);
+
   return {
     id: row.id,
     name: row.name,
@@ -797,6 +971,7 @@ export async function getEchoById(id) {
     timestamp: Number(row.timestamp),
     reported: Boolean(row.reported),
     reportCount: row.report_count || 0,
+    ...connMeta,
     comments: enrichedComments
   };
 }
@@ -3222,16 +3397,21 @@ export async function sendSoulConnectionRequest(senderId, { echoId, introMessage
     return { success: false, status: 403, error: 'Unable to send a connection request at this time.' };
   }
 
-  // Check if active Soul Connection already exists
+  // Check if active or previously disconnected Soul Connection exists
   const [existingConn] = await pool.query(
-    `SELECT token FROM soul_connections
-     WHERE status = 'active'
-       AND ((participant_a = ? AND participant_b = ?) OR (participant_a = ? AND participant_b = ?))
+    `SELECT token, status FROM soul_connections
+     WHERE ((participant_a = ? AND participant_b = ?) OR (participant_a = ? AND participant_b = ?))
+     ORDER BY updated_at DESC
      LIMIT 1`,
     [senderId, recipientId, recipientId, senderId]
   );
   if (existingConn && existingConn.length > 0) {
-    return { success: false, status: 409, error: 'You already share a Soul Connection with this person.' };
+    if (existingConn[0].status === 'active') {
+      return { success: false, status: 409, error: 'You already share a Soul Connection with this person.' };
+    }
+    if (existingConn[0].status === 'disconnected') {
+      return { success: false, status: 403, error: 'Connection with this soul is unavailable.' };
+    }
   }
 
   // Check pending request duplicate

@@ -76,6 +76,8 @@ function formatTimeAgo(timestamp) {
 
 export default function MyEchoModal({
   isOpen,
+  initialTab = null,
+  initialConnectionToken = null,
   onClose,
   onOpenComposer,
   onOpenComments,
@@ -86,7 +88,7 @@ export default function MyEchoModal({
   onBookmarkRemoved,
   onToast
 }) {
-  const [activeTab, setActiveTab] = useState('echoes'); // 'echoes' | 'saved' | 'reflections' | 'journey' | 'activity'
+  const [activeTab, setActiveTab] = useState(initialTab || 'echoes'); // 'echoes' | 'saved' | 'reflections' | 'journey' | 'connections' | 'activity'
   const [activitySubTab, setActivitySubTab] = useState('replies'); // 'replies' | 'notifications'
 
   const [profile, setProfile] = useState(() => getCachedLocalProfile());
@@ -212,6 +214,12 @@ export default function MyEchoModal({
       setLoadingTab(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (isOpen && initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [isOpen, initialTab]);
 
   useEffect(() => {
     if (isOpen) {
@@ -1055,6 +1063,7 @@ export default function MyEchoModal({
                 {activeTab === 'connections' && (
                   <div className="profile-pane connections-pane">
                     <SoulConnectionsPanel
+                      initialConnectionToken={initialConnectionToken}
                       onToast={onToast}
                       onConnectionsChanged={(activeCount) => {
                         setStats((prev) => ({ ...prev, connections: activeCount }));
