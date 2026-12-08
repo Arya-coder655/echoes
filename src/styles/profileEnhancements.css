@@ -1700,3 +1700,47 @@
     display: inline !important;
   }
 }
+
+/* Soul Connections Error, Empty & Date Metadata */
+.soul-conn-error-state,
+.soul-conn-empty-state {
+  padding: 28px 18px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  border-radius: 16px;
+  background: rgba(23, 20, 28, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.soul-conn-error-state h4,
+.soul-conn-empty-state h4 {
+  margin: 0;
+  color: #f8f7fa;
+  font-size: 0.98rem;
+}
+
+.soul-conn-error-state p,
+.soul-conn-empty-state p {
+  margin: 0;
+  max-width: 340px;
+  color: #9ca3af;
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.soul-conn-error-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.soul-conn-date {
+  display: inline-block;
+  margin-top: 3px;
+  font-size: 0.72rem;
+  color: #b58445;
+}

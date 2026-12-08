@@ -958,8 +958,24 @@ export function buildPublicProfileUrl(username) {
 }
 
 
-async function requestWithAnonymousAuth(path, { method = 'GET', body } = {}) {
-  try {
+async function requestWithAnonymousAuth(path, { method = 'GET', body, signal, timeoutMs = 15000 } = {}) {
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onExternalAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) {
+      return { success: false, aborted: true, error: 'Request cancelled.' };
+    }
+    signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  const performFetch = async () => {
     const headers = {
       ...getAnonymousAuthHeaders()
     };
@@ -970,15 +986,56 @@ async function requestWithAnonymousAuth(path, { method = 'GET', body } = {}) {
       method,
       headers,
       cache: 'no-store',
+      signal: controller.signal,
       body: body !== undefined ? JSON.stringify(body) : undefined
     });
-    const json = await res.json().catch(() => ({}));
+    let json = null;
+    try {
+      json = await res.json();
+    } catch {
+      return { success: false, status: res.status, malformed: true, error: 'Received an unexpected response from the server.' };
+    }
+    if (!json || typeof json !== 'object' || Array.isArray(json)) {
+      return { success: false, status: res.status, malformed: true, error: 'Received malformed response data.' };
+    }
     if (!res.ok) {
       return { success: false, status: res.status, error: json.error || `Request failed (${res.status})`, ...json };
     }
-    return { success: true, ...json };
+    return { ...json, success: json.success !== false };
+  };
+
+  try {
+    // Ensure anonymous identity credentials are registered with server before private API calls
+    const syncRes = await syncAnonymousIdentityWithServer();
+    if (!syncRes?.success && !syncedIdentityKey) {
+      // Proceed to attempt request anyway in case offline/recover mode; server returns clean 401 if unverified
+    }
+
+    let result = await performFetch();
+
+    // If credentials existed locally before DB registration completed, sync once and retry cleanly
+    if (result.status === 401 && !controller.signal.aborted) {
+      syncedIdentityKey = null;
+      const resync = await syncAnonymousIdentityWithServer();
+      if (resync?.success) {
+        result = await performFetch();
+      }
+    }
+
+    return result;
   } catch (err) {
-    return { success: false, error: err.message };
+    if (err?.name === 'AbortError') {
+      if (timedOut) {
+        return { success: false, status: 408, timedOut: true, error: 'Request timed out. Please try again.' };
+      }
+      return { success: false, aborted: true, error: 'Request cancelled.' };
+    }
+    return { success: false, error: err?.message || 'Network connection error.' };
+  } finally {
+    clearTimeout(timer);
+    if (signal) {
+      signal.removeEventListener('abort', onExternalAbort);
+    }
   }
 }
 
@@ -1012,7 +1069,8 @@ export const toggleEchoMomentReactionInDb = (momentId, reactionType = 'heart') =
     body: { reactionType }
   });
 
-export const fetchSoulConnectionsInDb = () => requestWithAnonymousAuth('/soul-connections');
+export const fetchSoulConnectionsInDb = (options = {}) =>
+  requestWithAnonymousAuth('/soul-connections', options);
 export const sendSoulConnectionRequestInDb = (echoId, introMessage = '') =>
   requestWithAnonymousAuth('/soul-connections/request', {
     method: 'POST',
@@ -1023,8 +1081,8 @@ export const respondToConnectionRequestInDb = (requestId, decision) =>
     method: 'POST',
     body: { decision }
   });
-export const fetchSoulConnectionMessagesInDb = (token) =>
-  requestWithAnonymousAuth(`/soul-connections/${encodeURIComponent(token)}/messages`);
+export const fetchSoulConnectionMessagesInDb = (token, options = {}) =>
+  requestWithAnonymousAuth(`/soul-connections/${encodeURIComponent(token)}/messages`, options);
 export const sendSoulMessageInDb = (token, text) =>
   requestWithAnonymousAuth(`/soul-connections/${encodeURIComponent(token)}/messages`, {
     method: 'POST',

@@ -228,7 +228,15 @@ export default function MyEchoModal({
     }
   }, [isOpen, activeTab, loadProfileBundle, loadTabData]);
 
-  // Handlers
+  const handleConnectionsChanged = useCallback((activeCount) => {
+    setStats((prev) => (prev.connections === activeCount ? prev : { ...prev, connections: activeCount }));
+  }, []);
+
+  const handleOpenPartnerPublicProfile = useCallback((uname) => {
+    onClose();
+    onPreviewPublicProfile?.(uname);
+  }, [onClose, onPreviewPublicProfile]);
+
   const handleDeleteEcho = async (echoId) => {
     const res = await deleteMyEchoPost(echoId);
     if (res.success) {
@@ -1065,13 +1073,9 @@ export default function MyEchoModal({
                     <SoulConnectionsPanel
                       initialConnectionToken={initialConnectionToken}
                       onToast={onToast}
-                      onConnectionsChanged={(activeCount) => {
-                        setStats((prev) => ({ ...prev, connections: activeCount }));
-                      }}
-                      onOpenPublicProfile={(uname) => {
-                        onClose();
-                        onPreviewPublicProfile?.(uname);
-                      }}
+                      onConnectionsChanged={handleConnectionsChanged}
+                      onOpenPublicProfile={handleOpenPartnerPublicProfile}
+                      onDiscoverEchoes={onClose}
                     />
                   </div>
                 )}

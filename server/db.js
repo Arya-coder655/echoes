@@ -3541,7 +3541,7 @@ export async function getMySoulConnections(identityId) {
     for (const m of msgRows) {
       if (!lastMsgMap[m.connection_token]) {
         lastMsgMap[m.connection_token] = {
-          text: m.is_deleted ? '[Message deleted]' : m.text.slice(0, 70),
+          text: m.is_deleted ? '[Message deleted]' : String(m.text || '').slice(0, 70),
           createdAt: Number(m.created_at)
         };
       }
@@ -3564,15 +3564,19 @@ export async function getMySoulConnections(identityId) {
     })
     .map(c => {
       const pid = c.participant_a === identityId ? c.participant_b : c.participant_a;
+      const lm = lastMsgMap[c.token] || null;
       return {
         token: c.token,
         partner: profileMap[pid] || defaultPartner,
         originEchoId: c.origin_echo_id,
+        originEchoTitle: c.originRecipient || '',
         originEchoSnippet: c.originMessage ? c.originMessage.slice(0, 95) : '',
         originEchoThemeId: c.originThemeId || 'amber-nostalgia',
         status: c.status,
         createdAt: Number(c.created_at),
-        lastMessage: lastMsgMap[c.token] || null
+        updatedAt: Number(lm?.createdAt || c.updated_at || c.created_at),
+        lastMessage: lm,
+        lastMessagePreview: lm ? lm.text : ''
       };
     });
 
@@ -3580,8 +3584,10 @@ export async function getMySoulConnections(identityId) {
     .filter(r => r.recipient_id === identityId && !blockedSet.has(r.sender_id))
     .map(r => ({
       requestId: r.id,
+      id: r.id,
       partner: profileMap[r.sender_id] || defaultPartner,
       echoId: r.echo_id,
+      originEchoTitle: r.originRecipient || '',
       originEchoSnippet: r.originMessage ? r.originMessage.slice(0, 95) : '',
       introMessage: r.intro_message || '',
       createdAt: Number(r.created_at)
@@ -3591,8 +3597,10 @@ export async function getMySoulConnections(identityId) {
     .filter(r => r.sender_id === identityId && !blockedSet.has(r.recipient_id))
     .map(r => ({
       requestId: r.id,
+      id: r.id,
       partner: profileMap[r.recipient_id] || defaultPartner,
       echoId: r.echo_id,
+      originEchoTitle: r.originRecipient || '',
       originEchoSnippet: r.originMessage ? r.originMessage.slice(0, 95) : '',
       introMessage: r.intro_message || '',
       createdAt: Number(r.created_at)
@@ -3632,12 +3640,23 @@ export async function respondToConnectionRequest(identityId, requestId, decision
 
     let connectionToken = null;
     if (decision === 'accept') {
-      connectionToken = `conn_${crypto.randomBytes(12).toString('hex')}`;
-      await conn.query(
-        `INSERT INTO soul_connections (token, participant_a, participant_b, origin_echo_id, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'active', ?, ?)`,
-        [connectionToken, reqRow.sender_id, reqRow.recipient_id, reqRow.echo_id, now, now]
+      const [existingActive] = await conn.query(
+        `SELECT token FROM soul_connections
+         WHERE status = 'active'
+           AND ((participant_a = ? AND participant_b = ?) OR (participant_a = ? AND participant_b = ?))
+         LIMIT 1`,
+        [reqRow.sender_id, reqRow.recipient_id, reqRow.recipient_id, reqRow.sender_id]
       );
+      if (existingActive && existingActive.length > 0) {
+        connectionToken = existingActive[0].token;
+      } else {
+        connectionToken = `conn_${crypto.randomBytes(12).toString('hex')}`;
+        await conn.query(
+          `INSERT INTO soul_connections (token, participant_a, participant_b, origin_echo_id, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 'active', ?, ?)`,
+          [connectionToken, reqRow.sender_id, reqRow.recipient_id, reqRow.echo_id, now, now]
+        );
+      }
 
       if (reqRow.intro_message && reqRow.intro_message.trim()) {
         const msgId = `smsg_${crypto.randomBytes(8).toString('hex')}`;
