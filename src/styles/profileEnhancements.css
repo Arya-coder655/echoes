@@ -1196,8 +1196,20 @@
   gap: 24px !important;
   column-count: initial !important;
   column-gap: initial !important;
-  align-items: start;
+  align-items: start !important;
   width: 100%;
+}
+
+.echoes-masonry-column {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+
+.echoes-masonry-column:has(.echo-card.menu-open) {
+  position: relative;
+  z-index: 40;
 }
 
 @supports (grid-template-rows: masonry) {
@@ -1215,6 +1227,7 @@
   display: flex !important;
   flex-direction: column;
   width: 100% !important;
+  height: auto !important;
   margin-bottom: 0 !important;
   padding: 22px 22px 18px !important;
   overflow: visible !important;
@@ -1283,7 +1296,7 @@
   gap: 6px;
   flex-wrap: wrap;
   padding-top: 14px;
-  margin-top: auto;
+  margin-top: 0;
   border-top: 1px solid var(--border-subtle);
 }
 
@@ -1406,9 +1419,13 @@
     grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
     gap: 24px !important;
   }
+
+  .echoes-masonry-column {
+    gap: 24px;
+  }
 }
 
-/* Tablet (768px - 1199px): Clean 2-Column CSS Grid */
+/* Tablet (768px - 1199px): Clean 2-Column Masonry */
 @media (max-width: 1199px) and (min-width: 768px) {
   .main-content-wrapper {
     padding: 0 20px 88px !important;
@@ -1420,12 +1437,16 @@
     gap: 20px !important;
   }
 
+  .echoes-masonry-column {
+    gap: 20px;
+  }
+
   .echo-card {
     padding: 20px 18px 16px !important;
   }
 }
 
-/* Mobile (320px - 767px): Spacious Single-Column Feed + >=44px Touch Targets */
+/* Mobile (320px - 767px): Spacious Single-Column Masonry + >=44px Touch Targets */
 @media (max-width: 767px) {
   .main-content-wrapper {
     padding: 0 12px 84px !important;
@@ -1435,6 +1456,10 @@
     display: grid !important;
     grid-template-columns: minmax(0, 1fr) !important;
     gap: 16px !important;
+  }
+
+  .echoes-masonry-column {
+    gap: 16px;
   }
 
   .echo-card {

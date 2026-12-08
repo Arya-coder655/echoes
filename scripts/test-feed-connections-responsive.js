@@ -338,6 +338,59 @@ server.listen(PORT, async () => {
     assert.strictEqual(postActionStates.result.value.readLess, 'Show less');
     assert.ok(notificationsList.length >= 1, 'Recipient notification must be created');
 
+    // 2B. Verify Pinterest Masonry natural heights, vertical flow, More dropdown unclipped, Felt & Bookmark
+    const masonryCheck = await send('Runtime.evaluate', {
+      expression: `(() => {
+        const c1 = document.querySelector('#ECHO-C1');
+        const c2 = document.querySelector('#ECHO-C2');
+        const c4 = document.querySelector('#ECHO-C4');
+        const r1 = c1.getBoundingClientRect();
+        const r2 = c2.getBoundingClientRect();
+        const r4 = c4.getBoundingClientRect();
+        // Open More dropdown on C2
+        c2.querySelector('.more-actions-btn')?.click();
+        return {
+          h1: Math.round(r1.height),
+          h2: Math.round(r2.height),
+          c4GapBelowC1: Math.round(r4.top - r1.bottom)
+        };
+      })()`,
+      returnByValue: true
+    });
+    await new Promise((r) => setTimeout(r, 200));
+    const dropdownAndActionsCheck = await send('Runtime.evaluate', {
+      expression: `(() => {
+        const c2 = document.querySelector('#ECHO-C2');
+        const menu = c2.querySelector('.safety-dropdown-menu');
+        const mr = menu?.getBoundingClientRect();
+        const cr = c2.getBoundingClientRect();
+        const unclipped = Boolean(menu && mr.height > 80 && mr.bottom > cr.bottom);
+        // Close More menu and click Bookmark & Felt
+        c2.querySelector('.more-actions-btn')?.click();
+        c2.querySelector('.echo-bookmark-btn')?.click();
+        c2.querySelector('.like-pill')?.click();
+        return { unclipped };
+      })()`,
+      returnByValue: true
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    const postCardActions = await send('Runtime.evaluate', {
+      expression: `(() => {
+        const c2 = document.querySelector('#ECHO-C2');
+        return {
+          bookmarked: c2.querySelector('.echo-bookmark-btn')?.classList.contains('saved'),
+          felt: c2.querySelector('.like-pill')?.classList.contains('felt')
+        };
+      })()`,
+      returnByValue: true
+    });
+    console.log('Masonry Layout Check:', masonryCheck.result.value, dropdownAndActionsCheck.result.value, postCardActions.result.value);
+    assert.ok(masonryCheck.result.value.h1 > masonryCheck.result.value.h2 + 30, 'Cards must have natural unequal masonry heights');
+    assert.ok(Math.abs(masonryCheck.result.value.c4GapBelowC1 - 24) <= 2, 'Column 0 vertical masonry gap must be 24px');
+    assert.strictEqual(dropdownAndActionsCheck.result.value.unclipped, true, 'More dropdown must extend cleanly unclipped');
+    assert.strictEqual(postCardActions.result.value.bookmarked, true, 'Bookmark action preserved');
+    assert.strictEqual(postCardActions.result.value.felt, true, 'Felt action preserved');
+
     // Reset ECHO-C1 back to Connect & ECHO-C2 to Accept/Decline briefly so desktop & mobile screenshots show all states clearly!
     mockEchoes[0].connectionStatus = 'none';
     mockEchoes[0].connectionRequestId = null;

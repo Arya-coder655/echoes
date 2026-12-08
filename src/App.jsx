@@ -139,6 +139,21 @@ export default function App() {
     walls: false,
     about: false
   });
+  const [masonryCols, setMasonryCols] = useState(() => {
+    if (typeof window === 'undefined') return 3;
+    if (window.innerWidth >= 1200) return 3;
+    if (window.innerWidth >= 768) return 2;
+    return 1;
+  });
+
+  useEffect(() => {
+    const syncCols = () => {
+      const next = window.innerWidth >= 1200 ? 3 : window.innerWidth >= 768 ? 2 : 1;
+      setMasonryCols((prev) => (prev === next ? prev : next));
+    };
+    window.addEventListener('resize', syncCols);
+    return () => window.removeEventListener('resize', syncCols);
+  }, []);
 
   // PWA Installation Hook
   const {
@@ -687,6 +702,14 @@ export default function App() {
     return list;
   }, [echoes, bookmarks, activeCategory, searchQuery, sortBy, reportedIds]);
 
+  const masonryColumns = useMemo(() => {
+    const cols = Array.from({ length: masonryCols }, () => []);
+    filteredEchoes.forEach((echo, idx) => {
+      cols[idx % masonryCols].push(echo);
+    });
+    return cols;
+  }, [filteredEchoes, masonryCols]);
+
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -783,24 +806,28 @@ export default function App() {
         {/* Echo Cards Grid / Stream */}
         <section className="echoes-feed-stream">
           {filteredEchoes.length > 0 ? (
-            <div className="echoes-grid">
-              {filteredEchoes.map((echo) => (
-                <EchoCard
-                  key={echo.id}
-                  echo={echo}
-                  onLike={handleLike}
-                  onOpenComments={handleOpenComments}
-                  onOpenShare={handleOpenShare}
-                  onOpenReport={handleOpenReport}
-                  onOpenConnection={(token) => {
-                    setMyEchoInitialTab('connections');
-                    setMyEchoInitialConnToken(token || null);
-                    setMyEchoOpen(true);
-                  }}
-                  isBookmarked={bookmarks.includes(echo.id)}
-                  onToggleBookmark={handleToggleBookmark}
-                  onToast={showToast}
-                />
+            <div className="echoes-grid echoes-masonry">
+              {masonryColumns.map((colEchoes, colIdx) => (
+                <div key={colIdx} className="echoes-masonry-column">
+                  {colEchoes.map((echo) => (
+                    <EchoCard
+                      key={echo.id}
+                      echo={echo}
+                      onLike={handleLike}
+                      onOpenComments={handleOpenComments}
+                      onOpenShare={handleOpenShare}
+                      onOpenReport={handleOpenReport}
+                      onOpenConnection={(token) => {
+                        setMyEchoInitialTab('connections');
+                        setMyEchoInitialConnToken(token || null);
+                        setMyEchoOpen(true);
+                      }}
+                      isBookmarked={bookmarks.includes(echo.id)}
+                      onToggleBookmark={handleToggleBookmark}
+                      onToast={showToast}
+                    />
+                  ))}
+                </div>
               ))}
             </div>
           ) : (
