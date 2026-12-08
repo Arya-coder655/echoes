@@ -820,7 +820,11 @@ export default function MyEchoModal({
 
                               {ref.gifUrl && (
                                 <div className="reflection-gif-thumb">
-                                  <img src={ref.gifUrl} alt="Reflection GIF" loading="lazy" />
+                                  {/\.(mp4|webm)(\?|$)/i.test(ref.gifUrl) ? (
+                                    <video src={ref.gifUrl} autoPlay loop muted playsInline disablePictureInPicture />
+                                  ) : (
+                                    <img src={ref.gifUrl} alt="Reflection GIF" loading="lazy" />
+                                  )}
                                 </div>
                               )}
 

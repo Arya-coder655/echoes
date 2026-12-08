@@ -666,52 +666,242 @@ app.post('/api/comments/:id/report', async (req, res) => {
 });
 
 /**
- * Curated & safe GIF Search API (Tenor integration with fallback)
+ * Global GIF Library API (GIPHY primary + Tenor/KLIPY compatible + TTL Cache + Curated Fallback)
+ * Supports trending, category discovery, keyword search, cursor pagination, and MP4/WebP/GIF renditions.
  */
+const GIF_CACHE_TTL_MS = 5 * 60 * 1000;
+const GIF_CACHE_MAX_ENTRIES = 200;
+const gifResponseCache = new Map();
+
+function readGifCache(key) {
+  const entry = gifResponseCache.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    gifResponseCache.delete(key);
+    return null;
+  }
+  return entry.payload;
+}
+
+function writeGifCache(key, payload) {
+  if (gifResponseCache.size >= GIF_CACHE_MAX_ENTRIES) {
+    const oldestKey = gifResponseCache.keys().next().value;
+    if (oldestKey) gifResponseCache.delete(oldestKey);
+  }
+  gifResponseCache.set(key, { payload, expiresAt: Date.now() + GIF_CACHE_TTL_MS });
+}
+
 const CURATED_EMOTION_GIFS = [
-  { id: 'gif-hug-1', title: 'Warm Hug', url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExM3ZhcW13NXl6YmtvdXNveHprcXB3NmtyeGRjZ2phYTY3OHJ5eDltNSZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/od5H3PmEG5EVq/giphy.gif', preview: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExM3ZhcW13NXl6YmtvdXNveHprcXB3NmtyeGRjZ2phYTY3OHJ5eDltNSZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/od5H3PmEG5EVq/200.gif', tags: ['hug', 'comfort', 'support'] },
-  { id: 'gif-heart-1', title: 'Glowing Heart', url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExMjM2NXE5ZmVrNDQ3ZHFhYndwbTFlYjVrdDNuOTFndmR4dm90cmYxYyZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/M90mJvfWfd5mbUuULX/giphy.gif', preview: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExMjM2NXE5ZmVrNDQ3ZHFhYndwbTFlYjVrdDNuOTFndmR4dm90cmYxYyZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/M90mJvfWfd5mbUuULX/200.gif', tags: ['heart', 'love', 'glow'] },
-  { id: 'gif-candle-1', title: 'Gentle Candle Light', url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExNmNqaTZqc3V2bXk5bHF5aWZ3ejl6eTN5Y2pvN3FodXN5MmZ2czQ5ZCZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/3o6Zt481isNVuQI1l6/giphy.gif', preview: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExNmNqaTZqc3V2bXk5bHF5aWZ3ejl6eTN5Y2pvN3FodXN5MmZ2czQ5ZCZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/3o6Zt481isNVuQI1l6/200.gif', tags: ['candle', 'peace', 'warmth', 'light'] },
-  { id: 'gif-rain-1', title: 'Rain on Window', url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExM3B5ajl4YTF6eWNvb2E1dXF2YW55ZTFva2pxcnZoaDV4cXF5eGtpMCZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/t7Qb8655Z1V9u/giphy.gif', preview: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExM3B5ajl4YTF6eWNvb2E1dXF2YW55ZTFva2pxcnZoaDV4cXF5eGtpMCZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/t7Qb8655Z1V9u/200.gif', tags: ['rain', 'calm', 'peace', 'night'] },
-  { id: 'gif-stars-1', title: 'Sparkling Night Sky', url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExeWVsbTJ3bW5qN2M0Ympjc2N5cm95MmV4dXJ5Y3ZpOWs3NmtxeXp0cCZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/3oKIPnAiaMCws8nOsE/giphy.gif', preview: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExeWVsbTJ3bW5qN2M0Ympjc2N5cm95MmV4dXJ5Y3ZpOWs3NmtxeXp0cCZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/3oKIPnAiaMCws8nOsE/200.gif', tags: ['hope', 'stars', 'universe', 'healing'] },
-  { id: 'gif-comfort-1', title: 'Gentle Support', url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExYnFkcnZmdnpoaWJ0Y2tzNHpsdGZ5dnAyc3pobHRvN3p2bXN2NGM3MyZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/EvYHHSntaIl5m/giphy.gif', preview: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExYnFkcnZmdnpoaWJ0Y2tzNHpsdGZ5dnAyc3pobHRvN3p2bXN2NGM3MyZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/EvYHHSntaIl5m/200.gif', tags: ['hug', 'comfort', 'friend'] }
+  { id: 'gif-hug-1', title: 'Warm Hug', url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExM3ZhcW13NXl6YmtvdXNveHprcXB3NmtyeGRjZ2phYTY3OHJ5eDltNSZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/od5H3PmEG5EVq/giphy.gif', preview: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExM3ZhcW13NXl6YmtvdXNveHprcXB3NmtyeGRjZ2phYTY3OHJ5eDltNSZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/od5H3PmEG5EVq/200.gif', tags: ['hug', 'comfort', 'support', 'warm hugs'], provider: 'curated' },
+  { id: 'gif-heart-1', title: 'Glowing Heart', url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExMjM2NXE5ZmVrNDQ3ZHFhYndwbTFlYjVrdDNuOTFndmR4dm90cmYxYyZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/M90mJvfWfd5mbUuULX/giphy.gif', preview: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExMjM2NXE5ZmVrNDQ3ZHFhYndwbTFlYjVrdDNuOTFndmR4dm90cmYxYyZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/M90mJvfWfd5mbUuULX/200.gif', tags: ['heart', 'love', 'glow', 'sending love'], provider: 'curated' },
+  { id: 'gif-candle-1', title: 'Gentle Candle Light', url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExNmNqaTZqc3V2bXk5bHF5aWZ3ejl6eTN5Y2pvN3FodXN5MmZ2czQ5ZCZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/3o6Zt481isNVuQI1l6/giphy.gif', preview: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExNmNqaTZqc3V2bXk5bHF5aWZ3ejl6eTN5Y2pvN3FodXN5MmZ2czQ5ZCZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/3o6Zt481isNVuQI1l6/200.gif', tags: ['candle', 'peace', 'warmth', 'light', 'healing'], provider: 'curated' },
+  { id: 'gif-rain-1', title: 'Rain on Window', url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExM3B5ajl4YTF6eWNvb2E1dXF2YW55ZTFva2pxcnZoaDV4cXF5eGtpMCZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/t7Qb8655Z1V9u/giphy.gif', preview: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExM3B5ajl4YTF6eWNvb2E1dXF2YW55ZTFva2pxcnZoaDV4cXF5eGtpMCZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/t7Qb8655Z1V9u/200.gif', tags: ['rain', 'calm', 'peace', 'night', 'sad'], provider: 'curated' },
+  { id: 'gif-stars-1', title: 'Sparkling Night Sky', url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExeWVsbTJ3bW5qN2M0Ympjc2N5cm95MmV4dXJ5Y3ZpOWs3NmtxeXp0cCZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/3oKIPnAiaMCws8nOsE/giphy.gif', preview: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExeWVsbTJ3bW5qN2M0Ympjc2N5cm95MmV4dXJ5Y3ZpOWs3NmtxeXp0cCZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/3oKIPnAiaMCws8nOsE/200.gif', tags: ['hope', 'stars', 'universe', 'healing', 'good night'], provider: 'curated' },
+  { id: 'gif-comfort-1', title: 'Gentle Support', url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExYnFkcnZmdnpoaWJ0Y2tzNHpsdGZ5dnAyc3pobHRvN3p2bXN2NGM3MyZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/EvYHHSntaIl5m/giphy.gif', preview: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExYnFkcnZmdnpoaWJ0Y2tzNHpsdGZ5dnAyc3pobHRvN3p2bXN2NGM3MyZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/EvYHHSntaIl5m/200.gif', tags: ['hug', 'comfort', 'friend', 'you are not alone'], provider: 'curated' }
 ];
 
-app.get('/api/gifs/search', async (req, res) => {
-  const query = (req.query.q || '').toString().trim().toLowerCase();
+function deduplicateGifItems(items) {
+  const seen = new Set();
+  const unique = [];
+  for (const item of items) {
+    if (!item?.id || !item?.url || seen.has(item.id)) continue;
+    seen.add(item.id);
+    unique.push(item);
+  }
+  return unique;
+}
+
+function normalizeGiphyResult(g) {
+  const imgs = g.images || {};
+  const fixedW = imgs.fixed_width || {};
+  const fixedH = imgs.fixed_height || {};
+  const fixedWSmall = imgs.fixed_width_small || {};
+  const downsizedMed = imgs.downsized_medium || imgs.downsized || {};
+  const original = imgs.original || {};
+
+  const url = downsizedMed.url || fixedH.url || fixedW.url || original.url || fixedWSmall.url;
+  const preview = fixedW.webp || fixedW.url || fixedWSmall.webp || fixedWSmall.url || url;
+  const previewMp4 = fixedW.mp4 || fixedH.mp4 || fixedWSmall.mp4 || original.mp4 || null;
+  const width = Number(fixedW.width || fixedH.width || 200) || 200;
+  const height = Number(fixedW.height || fixedH.height || 150) || 150;
+  const cleanTitle = (g.title || 'Reaction GIF').replace(/\s+GIF(\s+by\s+.*)?$/i, '').trim() || 'Reaction GIF';
+
+  return {
+    id: `giphy-${g.id}`,
+    title: cleanTitle,
+    preview,
+    previewMp4,
+    url,
+    webpUrl: fixedW.webp || fixedH.webp || null,
+    width,
+    height,
+    isAnimatedVideo: Boolean(previewMp4),
+    provider: 'giphy'
+  };
+}
+
+function normalizeTenorResult(r) {
+  const fmt = r.media_formats || {};
+  const url = fmt.gif?.url || fmt.mediumgif?.url || fmt.tinygif?.url;
+  const preview = fmt.tinygif?.url || fmt.nanogif?.url || url;
+  const previewMp4 = fmt.tinymp4?.url || fmt.mp4?.url || fmt.loopedmp4?.url || null;
+  const previewWebm = fmt.tinywebm?.url || fmt.webm?.url || null;
+  const dims = fmt.tinygif?.dims || fmt.gif?.dims || [200, 150];
+  return {
+    id: `tenor-${r.id}`,
+    title: r.content_description || 'Reaction GIF',
+    preview,
+    previewMp4,
+    previewWebm,
+    url,
+    width: Number(dims[0] || 200),
+    height: Number(dims[1] || 150),
+    isAnimatedVideo: Boolean(previewMp4 || previewWebm),
+    provider: 'tenor'
+  };
+}
+
+async function fetchProviderGifs({ mode = 'search', query = '', cursor = '', limit = 24 }) {
+  const safeLimit = Math.min(Math.max(Number(limit) || 24, 1), 36);
+  const offsetNum = Math.max(parseInt(cursor, 10) || 0, 0);
+  const giphyKey = process.env.GIPHY_API_KEY;
   const tenorKey = process.env.TENOR_API_KEY;
+  const klipyKey = process.env.KLIPY_API_KEY;
 
-  if (tenorKey && query) {
-    try {
-      const tenorUrl = `https://tenor.googleapis.com/v2/search?q=${encodeURIComponent(query)}&key=${tenorKey}&client_key=echoes&limit=24&media_filter=tinygif,gif&contentfilter=high`;
-      const tenorRes = await fetch(tenorUrl, { signal: AbortSignal.timeout(4000) });
-      if (tenorRes.ok) {
-        const data = await tenorRes.json();
-        const results = (data.results || []).map(r => ({
-          id: r.id,
-          title: r.content_description || 'Emotion GIF',
-          preview: r.media_formats?.tinygif?.url || r.media_formats?.gif?.url,
-          url: r.media_formats?.gif?.url || r.media_formats?.tinygif?.url
-        }));
-        return res.json({ success: true, results, source: 'tenor' });
-      }
-    } catch (tenorErr) {
-      console.warn('Tenor API lookup failed, falling back to curated:', tenorErr.message);
+  if (giphyKey) {
+    const endpoint = mode === 'trending' || !query
+      ? `https://api.giphy.com/v1/gifs/trending?api_key=${encodeURIComponent(giphyKey)}&limit=${safeLimit}&offset=${offsetNum}&rating=pg`
+      : `https://api.giphy.com/v1/gifs/search?api_key=${encodeURIComponent(giphyKey)}&q=${encodeURIComponent(query)}&limit=${safeLimit}&offset=${offsetNum}&rating=pg&lang=en`;
+
+    const res = await fetch(endpoint, { signal: AbortSignal.timeout(5500) });
+    if (res.ok) {
+      const json = await res.json();
+      const rawList = Array.isArray(json.data) ? json.data : [];
+      const results = deduplicateGifItems(rawList.map(normalizeGiphyResult));
+      const pag = json.pagination || {};
+      const nextOffset = offsetNum + rawList.length;
+      const totalCount = Number(pag.total_count || 0);
+      const hasMore = rawList.length >= safeLimit && (totalCount === 0 || nextOffset < Math.min(totalCount, 500));
+      return {
+        success: true,
+        results,
+        source: 'giphy',
+        hasMore,
+        nextCursor: hasMore ? String(nextOffset) : null,
+        totalCount
+      };
     }
+    const errText = await res.text().catch(() => '');
+    throw new Error(`GIPHY HTTP ${res.status}: ${errText.slice(0, 120)}`);
   }
 
-  // Filter curated collection
+  if (klipyKey) {
+    const endpoint = mode === 'trending' || !query
+      ? `https://api.klipy.com/api/v1/${encodeURIComponent(klipyKey)}/gifs/trending?per_page=${safeLimit}&page=${Math.floor(offsetNum / safeLimit) + 1}`
+      : `https://api.klipy.com/api/v1/${encodeURIComponent(klipyKey)}/gifs/search?q=${encodeURIComponent(query)}&per_page=${safeLimit}&page=${Math.floor(offsetNum / safeLimit) + 1}&content_filter=high`;
+
+    const res = await fetch(endpoint, { signal: AbortSignal.timeout(5500) });
+    if (res.ok) {
+      const json = await res.json();
+      const items = json?.data?.data || [];
+      const results = deduplicateGifItems(items.map((item) => {
+        const md = item.file?.md || item.file?.sm || item.file?.hd || {};
+        const sm = item.file?.sm || md;
+        return {
+          id: `klipy-${item.id || item.slug}`,
+          title: item.title || 'GIF',
+          preview: sm?.webp?.url || sm?.gif?.url || md?.gif?.url,
+          previewMp4: sm?.mp4?.url || md?.mp4?.url || null,
+          url: md?.gif?.url || sm?.gif?.url,
+          width: Number(sm?.gif?.width || 200),
+          height: Number(sm?.gif?.height || 150),
+          isAnimatedVideo: Boolean(sm?.mp4?.url || md?.mp4?.url),
+          provider: 'klipy'
+        };
+      }));
+      const hasMore = Boolean(json?.data?.has_next) && results.length > 0;
+      return {
+        success: true,
+        results,
+        source: 'klipy',
+        hasMore,
+        nextCursor: hasMore ? String(offsetNum + safeLimit) : null,
+        totalCount: results.length
+      };
+    }
+    throw new Error(`KLIPY HTTP ${res.status}`);
+  }
+
+  if (tenorKey) {
+    const posParam = cursor ? `&pos=${encodeURIComponent(cursor)}` : '';
+    const endpoint = mode === 'trending' || !query
+      ? `https://tenor.googleapis.com/v2/featured?key=${encodeURIComponent(tenorKey)}&client_key=echoes&limit=${safeLimit}&media_filter=tinygif,gif,tinymp4,mp4,tinywebm&contentfilter=high${posParam}`
+      : `https://tenor.googleapis.com/v2/search?q=${encodeURIComponent(query)}&key=${encodeURIComponent(tenorKey)}&client_key=echoes&limit=${safeLimit}&media_filter=tinygif,gif,tinymp4,mp4,tinywebm&contentfilter=high${posParam}`;
+
+    const res = await fetch(endpoint, { signal: AbortSignal.timeout(5500) });
+    if (res.ok) {
+      const data = await res.json();
+      const results = deduplicateGifItems((data.results || []).map(normalizeTenorResult));
+      const nextCursor = data.next ? String(data.next) : null;
+      return {
+        success: true,
+        results,
+        source: 'tenor',
+        hasMore: Boolean(nextCursor && results.length > 0),
+        nextCursor,
+        totalCount: results.length
+      };
+    }
+    throw new Error(`Tenor HTTP ${res.status}`);
+  }
+
+  return null;
+}
+
+async function handleGifDiscovery(req, res, forcedMode = null) {
+  const query = (req.query.q || '').toString().trim().toLowerCase();
+  const mode = forcedMode || (req.query.mode === 'trending' || !query ? 'trending' : 'search');
+  const cursor = (req.query.cursor ?? req.query.offset ?? req.query.pos ?? '').toString().trim();
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 24, 1), 36);
+  const cacheKey = `${mode}:${query}:${limit}:${cursor}`;
+
+  const cached = readGifCache(cacheKey);
+  if (cached) {
+    return res.json({ ...cached, cached: true });
+  }
+
+  try {
+    const providerPayload = await fetchProviderGifs({ mode, query, cursor, limit });
+    if (providerPayload) {
+      writeGifCache(cacheKey, providerPayload);
+      return res.json(providerPayload);
+    }
+  } catch (providerErr) {
+    console.warn('External GIF provider lookup failed, using fallback:', providerErr.message);
+  }
+
+  // Fallback curated list when no key is configured or provider temporarily fails
   let matched = CURATED_EMOTION_GIFS;
-  if (query) {
+  if (query && mode === 'search') {
     const qWords = query.split(/\s+/);
-    matched = CURATED_EMOTION_GIFS.filter(g =>
-      qWords.some(w => g.title.toLowerCase().includes(w) || g.tags.some(t => t.includes(w)))
+    const filtered = CURATED_EMOTION_GIFS.filter((g) =>
+      qWords.some((w) => g.title.toLowerCase().includes(w) || g.tags.some((t) => t.includes(w)))
     );
-    if (matched.length === 0) matched = CURATED_EMOTION_GIFS;
+    if (filtered.length > 0) matched = filtered;
   }
 
-  res.json({ success: true, results: matched, source: 'curated' });
-});
+  res.json({
+    success: true,
+    results: matched,
+    source: 'curated',
+    hasMore: false,
+    nextCursor: null,
+    totalCount: matched.length
+  });
+}
+
+app.get('/api/gifs/trending', (req, res) => handleGifDiscovery(req, res, 'trending'));
+app.get('/api/gifs/search', (req, res) => handleGifDiscovery(req, res, null));
 
 /**
  * Report an echo for moderation / spam review

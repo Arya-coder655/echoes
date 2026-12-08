@@ -674,7 +674,19 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
             {/* Attached GIF preview */}
             {item.gifUrl && (
               <div className="comment-attached-gif-view">
-                <img src={item.gifUrl} alt="Reflection GIF" loading="lazy" className="comment-gif-img" />
+                {/\.(mp4|webm)(\?|$)/i.test(item.gifUrl) ? (
+                  <video
+                    src={item.gifUrl}
+                    autoPlay
+                    loop
+                    muted
+                    playsInline
+                    disablePictureInPicture
+                    className="comment-gif-img"
+                  />
+                ) : (
+                  <img src={item.gifUrl} alt="Reflection GIF" loading="lazy" className="comment-gif-img" />
+                )}
               </div>
             )}
 
@@ -922,7 +934,19 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
             {/* Attached GIF Preview in Composer */}
             {attachedGif && (
               <div className="composer-gif-attachment-preview">
-                <img src={attachedGif} alt="Attached reaction GIF" className="composer-preview-img" />
+                {/\.(mp4|webm)(\?|$)/i.test(attachedGif) ? (
+                  <video
+                    src={attachedGif}
+                    autoPlay
+                    loop
+                    muted
+                    playsInline
+                    disablePictureInPicture
+                    className="composer-preview-img"
+                  />
+                ) : (
+                  <img src={attachedGif} alt="Attached reaction GIF" className="composer-preview-img" />
+                )}
                 <button
                   type="button"
                   className="remove-attached-gif-btn"

@@ -252,16 +252,85 @@ export async function reportCommentInDb(commentId, echoId, reason, details = '')
   }
 }
 
-export async function searchGifs(query = '') {
-  try {
-    const res = await fetch(`${API_BASE}/gifs/search?q=${encodeURIComponent(query)}`);
-    const json = await res.json();
-    if (!res.ok) throw new Error(json.error || 'Failed to search GIFs');
-    return { success: true, results: json.results || [] };
-  } catch (err) {
-    console.warn('Failed searching GIFs:', err.message);
-    return { success: false, results: [], error: err.message };
+const gifClientCache = new Map();
+const gifInFlight = new Map();
+const GIF_CLIENT_CACHE_TTL_MS = 3 * 60 * 1000;
+
+export async function searchGifs(query = '', options = {}) {
+  const cleanQuery = (query || '').toString().trim();
+  const mode = options.mode || (cleanQuery ? 'search' : 'trending');
+  const cursor = options.cursor ? String(options.cursor) : '';
+  const limit = options.limit || 24;
+  const cacheKey = `${mode}:${cleanQuery.toLowerCase()}:${cursor}:${limit}`;
+
+  const cached = gifClientCache.get(cacheKey);
+  if (cached && Date.now() < cached.expiresAt) {
+    return { ...cached.data, cached: true };
   }
+
+  if (!options.signal && gifInFlight.has(cacheKey)) {
+    return gifInFlight.get(cacheKey);
+  }
+
+  const runRequest = async () => {
+    const controller = new AbortController();
+    const timerId = setTimeout(() => controller.abort(), options.timeoutMs || 9000);
+    const onExternalAbort = () => controller.abort();
+    if (options.signal) {
+      if (options.signal.aborted) controller.abort();
+      else options.signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+
+    try {
+      const params = new URLSearchParams();
+      if (cleanQuery && mode !== 'trending') params.set('q', cleanQuery);
+      params.set('mode', mode);
+      params.set('limit', String(limit));
+      if (cursor) params.set('cursor', cursor);
+
+      const endpoint = mode === 'trending' && !cleanQuery
+        ? `${API_BASE}/gifs/trending?${params.toString()}`
+        : `${API_BASE}/gifs/search?${params.toString()}`;
+
+      const res = await fetch(endpoint, { signal: controller.signal });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to load GIFs');
+
+      const payload = {
+        success: true,
+        results: Array.isArray(json.results) ? json.results : [],
+        source: json.source || 'curated',
+        hasMore: Boolean(json.hasMore),
+        nextCursor: json.nextCursor || null,
+        totalCount: Number(json.totalCount || 0)
+      };
+
+      if (gifClientCache.size >= 60) {
+        const oldest = gifClientCache.keys().next().value;
+        if (oldest) gifClientCache.delete(oldest);
+      }
+      gifClientCache.set(cacheKey, { data: payload, expiresAt: Date.now() + GIF_CLIENT_CACHE_TTL_MS });
+      return payload;
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        return { success: false, results: [], aborted: true, error: 'Request cancelled.' };
+      }
+      console.warn('Failed searching GIFs:', err.message);
+      return { success: false, results: [], error: err.message };
+    } finally {
+      clearTimeout(timerId);
+      if (options.signal) options.signal.removeEventListener('abort', onExternalAbort);
+      gifInFlight.delete(cacheKey);
+    }
+  };
+
+  const promise = runRequest();
+  if (!options.signal) gifInFlight.set(cacheKey, promise);
+  return promise;
+}
+
+export function fetchTrendingGifs(options = {}) {
+  return searchGifs('', { ...options, mode: 'trending' });
 }
 
 export async function reportEchoInDb(id, reason, details = '') {
