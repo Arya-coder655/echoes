@@ -10,15 +10,32 @@ const distDir = path.resolve('dist');
 const artifactsDir = 'C:\\Users\\DELL\\.gemini\\antigravity\\brain\\e905dacb-20cf-4846-aed4-7bc34f7151d8';
 
 const VIEWPORTS = [
-  { name: '320x700', width: 320, height: 700, mobile: true, expectedCols: 1 },
-  { name: '360x800', width: 360, height: 800, mobile: true, expectedCols: 1 },
-  { name: '390x844', width: 390, height: 844, mobile: true, expectedCols: 1 },
-  { name: '430x932', width: 430, height: 932, mobile: true, expectedCols: 1 },
-  { name: '768x1024', width: 768, height: 1024, mobile: false, expectedCols: 2 },
-  { name: '1024x768', width: 1024, height: 768, mobile: false, expectedCols: 2 },
-  { name: '1366x768', width: 1366, height: 768, mobile: false, expectedCols: 3 },
-  { name: '1920x1080', width: 1920, height: 1080, mobile: false, expectedCols: 3 }
+  { name: '320x568 (Small iPhone)', width: 320, height: 568, mobile: true, expectedCols: 1 },
+  { name: '360x800 (Samsung A33)', width: 360, height: 800, mobile: true, expectedCols: 1 },
+  { name: '375x667 (iPhone SE)', width: 375, height: 667, mobile: true, expectedCols: 1 },
+  { name: '390x844 (iPhone 14/15/16)', width: 390, height: 844, mobile: true, expectedCols: 1 },
+  { name: '393x873 (Android Standard)', width: 393, height: 873, mobile: true, expectedCols: 1 },
+  { name: '412x915 (Large Android)', width: 412, height: 915, mobile: true, expectedCols: 1 },
+  { name: '430x932 (iPhone Pro Max)', width: 430, height: 932, mobile: true, expectedCols: 1 },
+  { name: '480x854 (Intermediate)', width: 480, height: 854, mobile: true, expectedCols: 1 },
+  { name: '540x720 (Foldable Cover)', width: 540, height: 720, mobile: true, expectedCols: 1 },
+  { name: '600x900 (Foldable Inner)', width: 600, height: 900, mobile: true, expectedCols: 2 },
+  { name: '667x375 (Small Landscape)', width: 667, height: 375, mobile: true, expectedCols: 2 },
+  { name: '800x360 (Android Landscape)', width: 800, height: 360, mobile: true, expectedCols: 2 },
+  { name: '768x1024 (Small Tablet)', width: 768, height: 1024, mobile: false, expectedCols: 2 },
+  { name: '1024x768 (Tablet Landscape)', width: 1024, height: 768, mobile: false, expectedCols: 2 },
+  { name: '1366x768 (Desktop)', width: 1366, height: 768, mobile: false, expectedCols: 3 },
+  { name: '1920x1080 (Large Desktop)', width: 1920, height: 1080, mobile: false, expectedCols: 3 }
 ];
+
+const TEST_IMAGE_DATA_URL =
+  'data:image/svg+xml;utf8,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">' +
+      '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#17141c"/><stop offset="100%" stop-color="#49358D"/></linearGradient></defs>' +
+      '<rect width="800" height="500" fill="url(#g)"/><circle cx="400" cy="250" r="110" fill="#FF704F" fill-opacity="0.35"/>' +
+    '</svg>'
+  );
 
 const mimeTypes = {
   '.html': 'text/html',
@@ -93,11 +110,12 @@ let mockEchoes = [
   },
   {
     id: 'ECHO-C4',
-    name: 'To: Closed Door',
+    name: 'To: Someone Walking Through Rain On An Unusually Quiet Tuesday Evening Without An Umbrella',
     category: 'unsent',
     message: 'Some conversations end quietly so both souls can finally breathe again.',
-    likes: 15,
-    shares: 1,
+    image: TEST_IMAGE_DATA_URL,
+    likes: 1524,
+    shares: 312,
     themeId: 'crimson-passion',
     timestamp: now - 10800000,
     isOwnEcho: false,
@@ -419,8 +437,30 @@ server.listen(PORT, async () => {
           let minTouchHeight = 999;
           let footerOverlapCount = 0;
           let clippedBtns = 0;
+          let cardOverlapCount = 0;
+          let distortedImgs = 0;
+
+          const cardRects = cards.map(c => c.getBoundingClientRect());
+          for (let a = 0; a < cardRects.length; a++) {
+            for (let b = a + 1; b < cardRects.length; b++) {
+              const rA = cardRects[a], rB = cardRects[b];
+              const ox = Math.min(rA.right, rB.right) - Math.max(rA.left, rB.left);
+              const oy = Math.min(rA.bottom, rB.bottom) - Math.max(rA.top, rB.top);
+              if (ox > 2 && oy > 2) cardOverlapCount++;
+            }
+          }
+
           for (const card of cards) {
             const cardRect = card.getBoundingClientRect();
+            const img = card.querySelector('.echo-attached-img');
+            if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
+              const ir = img.getBoundingClientRect();
+              const natRatio = img.naturalWidth / img.naturalHeight;
+              const renRatio = ir.width / Math.max(1, ir.height);
+              if (Math.abs(natRatio - renRatio) > 0.08 || ir.right > cardRect.right + 2) {
+                distortedImgs++;
+              }
+            }
             const btns = Array.from(card.querySelectorAll('.action-pill, .action-icon-btn'));
             const rects = btns.map(b => ({ el: b, r: b.getBoundingClientRect() }));
             for (let i = 0; i < rects.length; i++) {
@@ -441,7 +481,9 @@ server.listen(PORT, async () => {
             overflow,
             minTouchHeight,
             footerOverlapCount,
-            clippedBtns
+            clippedBtns,
+            cardOverlapCount,
+            distortedImgs
           };
         })()`,
         returnByValue: true
@@ -451,25 +493,39 @@ server.listen(PORT, async () => {
       assert.strictEqual(m.cols, vp.expectedCols, `${vp.name} expected ${vp.expectedCols} columns, got ${m.cols}`);
       assert.strictEqual(m.overflow, false, `${vp.name} must have zero horizontal overflow`);
       assert.strictEqual(m.footerOverlapCount, 0, `${vp.name} buttons must not overlap`);
+      assert.strictEqual(m.cardOverlapCount, 0, `${vp.name} masonry cards must not overlap`);
       assert.strictEqual(m.clippedBtns, 0, `${vp.name} buttons must not extend past card bounds`);
+      assert.strictEqual(m.distortedImgs, 0, `${vp.name} images must maintain natural aspect ratio`);
       if (vp.mobile) {
         assert.ok(m.minTouchHeight >= 44, `${vp.name} touch buttons must be >=44px (got ${m.minTouchHeight}px)`);
       }
 
-      if (vp.name === '1366x768' || vp.name === '360x800') {
+      if (
+        vp.width === 1366 ||
+        vp.width === 390 ||
+        vp.width === 360 ||
+        vp.width === 667
+      ) {
         await send('Runtime.evaluate', {
           expression: `document.querySelector('.echoes-feed-stream')?.scrollIntoView({ behavior: 'instant', block: 'start' })`
         });
         await new Promise((r) => setTimeout(r, 250));
         const ss = await send('Page.captureScreenshot', { format: 'png' });
-        const fname = vp.name === '1366x768' ? 'feed-connections-desktop-1366.png' : 'feed-connections-mobile-360.png';
+        const fname =
+          vp.width === 1366
+            ? 'feed-responsive-desktop-1366.png'
+            : vp.width === 390
+            ? 'feed-responsive-iphone-390.png'
+            : vp.width === 360
+            ? 'feed-responsive-a33-360.png'
+            : 'feed-responsive-landscape-667.png';
         fs.writeFileSync(path.join(artifactsDir, fname), Buffer.from(ss.data, 'base64'));
       }
     }
 
-    console.log('\nViewport Matrix Results:');
+    console.log('\nDevice Matrix Results (16 Viewports):');
     console.table(viewportReport);
-    console.log('✅ ALL 8 VIEWPORTS & SOUL CONNECTION FEED TESTS PASSED!');
+    console.log('✅ ALL 16 DEVICE VIEWPORTS, MASONRY, SAFE-AREA & SOUL CONNECTION TESTS PASSED!');
     cleanup(0);
   } catch (err) {
     console.error('❌ Feed & Connections CDP verification failed:', err);

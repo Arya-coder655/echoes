@@ -142,17 +142,27 @@ export default function App() {
   const [masonryCols, setMasonryCols] = useState(() => {
     if (typeof window === 'undefined') return 3;
     if (window.innerWidth >= 1200) return 3;
-    if (window.innerWidth >= 768) return 2;
+    if (window.innerWidth >= 600) return 2;
     return 1;
   });
 
   useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const desktopMq = window.matchMedia('(min-width: 1200px)');
+    const tabletMq = window.matchMedia('(min-width: 600px)');
+
     const syncCols = () => {
-      const next = window.innerWidth >= 1200 ? 3 : window.innerWidth >= 768 ? 2 : 1;
+      const next = desktopMq.matches ? 3 : tabletMq.matches ? 2 : 1;
       setMasonryCols((prev) => (prev === next ? prev : next));
     };
-    window.addEventListener('resize', syncCols);
-    return () => window.removeEventListener('resize', syncCols);
+
+    syncCols();
+    desktopMq.addEventListener('change', syncCols);
+    tabletMq.addEventListener('change', syncCols);
+    return () => {
+      desktopMq.removeEventListener('change', syncCols);
+      tabletMq.removeEventListener('change', syncCols);
+    };
   }, []);
 
   // PWA Installation Hook
