@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from 'react';
+import { useTranslation } from 'react-i18next';
 import Navbar from './components/Navbar';
 import AmbientBackground from './components/AmbientBackground';
 import Hero from './components/Hero';
@@ -11,6 +12,7 @@ import CircleLoader from './components/CircleLoader';
 import PullToRefresh from './components/PullToRefresh';
 import { INITIAL_ECHOES } from './data/initialEchoes';
 import { soundscape } from './utils/audio';
+import { formatNumber } from './utils/formatters';
 import { usePwaInstall } from './hooks/usePwaInstall';
 import {
   fetchEchoesFromDb,
@@ -46,10 +48,11 @@ const PublicProfileModal = lazy(() => import('./components/PublicProfileModal'))
 
 // Sanctuary Elegant Pure Black Circle Loader Fallback
 function SanctuaryModalFallback() {
+  const { t } = useTranslation();
   return (
     <CircleLoader 
-      message="Opening sanctuary portal..." 
-      subtext="A quiet moment of reflection" 
+      message={t('system.openingPortal')} 
+      subtext={t('system.openingSubtext')} 
       isFullScreen={true} 
     />
   );
@@ -60,6 +63,7 @@ const STORAGE_KEY_BOOKMARKS = 'echoes_of_heart_bookmarks_v2';
 const STORAGE_KEY_REPORTED = 'echoes_of_heart_reported_ids_v2';
 
 export default function App() {
+  const { t, i18n } = useTranslation();
   const [reportedIds, setReportedIds] = useState(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY_REPORTED);
@@ -502,7 +506,7 @@ export default function App() {
     setBookmarks((prev) => {
       const exists = prev.includes(id);
       const next = exists ? prev.filter((bId) => bId !== id) : [...prev, id];
-      showToast(exists ? 'Removed from saved echoes.' : 'Saved to your private collection.');
+      showToast(exists ? t('card.toastBookmarkRemoved') : t('card.toastBookmarkSaved'));
       if (exists) {
         removeMyEchoBookmark(id).catch(() => {});
       } else {
@@ -547,14 +551,14 @@ export default function App() {
     });
 
     if (isWarmth) {
-      showToast('Your gentle warmth has been released to this stranger. ✨');
+      showToast(t('comments.toastWarmth'));
     } else if (parentId) {
-      showToast('Your reply to this stranger has been shared.');
+      showToast(t('comments.toastReplyShared'));
     } else {
-      showToast('Your reflection has been anonymously shared and saved.');
+      showToast(t('comments.toastShared'));
     }
     return { success: true, comment: newComment };
-  }, [showToast]);
+  }, [showToast, t]);
 
   const handlePublishEcho = useCallback(async (newEcho) => {
     // Save to persistent database
@@ -573,9 +577,9 @@ export default function App() {
     if (res && res.error) {
       showToast(res.error);
     } else {
-      showToast('Your whisper has been saved in the sanctuary database.');
+      showToast(t('composer.toastSavedDb'));
     }
-  }, [showToast]);
+  }, [showToast, t]);
 
   const handleReportSubmitted = useCallback((echoId) => {
     setReportedIds((prev) => {
@@ -586,15 +590,15 @@ export default function App() {
       return next;
     });
     setEchoes((prev) => prev.filter((e) => e.id !== echoId));
-    showToast('Echo submitted for review and removed from your feed.');
-  }, [showToast]);
+    showToast(t('report.receivedDesc'));
+  }, [showToast, t]);
 
   // Lazy dynamic confetti on Easter egg close without tip
   const handleCloseBeerModal = useCallback(async (didPay) => {
     setBeerModalOpen(false);
 
     if (didPay) {
-      showToast('Cheers! Arya raises a glass to your kindness! 🍻');
+      showToast(t('footer.cheersToast'));
       return;
     }
 
@@ -782,25 +786,28 @@ export default function App() {
           <div className="feed-header-left">
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
               <h2 className="feed-title">
-                {activeCategory === 'all' && 'The Universal Feed'}
-                {activeCategory === 'regret' && 'The Regret Wall'}
-                {activeCategory === 'unsent' && 'Unsent Letters'}
-                {activeCategory === 'midnight-thoughts' && 'Midnight Thoughts'}
-                {activeCategory === 'healing-corner' && 'Healing Corner'}
-                {activeCategory === 'random-chaos' && 'Random Chaos'}
-                {activeCategory === 'last-words' && 'The Last Words Archive'}
-                {activeCategory === 'love-notes' && 'Love Notes'}
-                {activeCategory === 'themed' && 'Themed Reflections'}
-                {activeCategory === 'bookmarks' && 'Your Saved Echoes'}
+                {activeCategory === 'all' && t('feed.titleAll')}
+                {activeCategory === 'regret' && t('feed.titleRegret')}
+                {activeCategory === 'unsent' && t('categories.unsent')}
+                {activeCategory === 'midnight-thoughts' && t('categories.midnight-thoughts')}
+                {activeCategory === 'healing-corner' && t('categories.healing-corner')}
+                {activeCategory === 'random-chaos' && t('categories.random-chaos')}
+                {activeCategory === 'last-words' && t('feed.titleLastWords')}
+                {activeCategory === 'love-notes' && t('categories.love-notes')}
+                {activeCategory === 'themed' && t('categories.themed')}
+                {activeCategory === 'bookmarks' && t('categories.bookmarks')}
               </h2>
-              <div className="db-status-badge" title="Live community stories">
+              <div className="db-status-badge" title={t('feed.storiesLive')}>
                 <span className={`db-status-dot ${isDbConnected ? '' : 'offline'}`} />
-                <span>{isDbConnected ? 'Stories time...' : 'Saved Echoes'}</span>
+                <span>{isDbConnected ? t('feed.storiesLive') : t('feed.savedOffline')}</span>
               </div>
             </div>
             <span className="feed-subtitle">
-              {filteredEchoes.length} {filteredEchoes.length === 1 ? 'echo' : 'echoes'} found
-              {searchQuery && ` for "${searchQuery}"`}
+              {t('feed.echoesFound', {
+                count: filteredEchoes.length,
+                formattedCount: formatNumber(filteredEchoes.length, i18n.language)
+              })}
+              {searchQuery && ` ${t('feed.forQuery', { query: searchQuery })}`}
             </span>
           </div>
 
@@ -809,7 +816,7 @@ export default function App() {
             className="quick-compose-trigger"
           >
             <PlusCircle size={16} />
-            <span>Leave an Echo</span>
+            <span>{t('feed.leaveAnEcho')}</span>
           </button>
         </div>
 
@@ -847,15 +854,15 @@ export default function App() {
               </div>
               <h3 className="empty-title">
                 {activeCategory === 'bookmarks'
-                  ? 'No saved echoes yet'
-                  : 'Silence reigns in this corner'}
+                  ? t('feed.emptyBookmarksTitle')
+                  : t('feed.emptyFeedTitle')}
               </h3>
               <p className="empty-description">
                 {activeCategory === 'bookmarks'
-                  ? 'Tap the bookmark icon on any echo to keep it close to your heart.'
+                  ? t('feed.emptyBookmarksDesc')
                   : searchQuery
-                  ? `No echoes matched "${searchQuery}". Try a different keyword or name.`
-                  : 'Be the very first soul to break the silence in this wall.'}
+                  ? t('feed.emptySearchDesc', { query: searchQuery })
+                  : t('feed.emptyWallDesc')}
               </p>
               <button
                 onClick={() => {
@@ -867,7 +874,7 @@ export default function App() {
                 }}
                 className="empty-action-btn"
               >
-                {activeCategory === 'bookmarks' ? 'Explore Universal Feed' : 'Share an Unspoken Message'}
+                {activeCategory === 'bookmarks' ? t('feed.exploreFeed') : t('feed.shareUnspoken')}
               </button>
             </div>
           )}
@@ -882,27 +889,27 @@ export default function App() {
           className={`mobile-tab-btn ${activeCategory === 'all' && !myEchoOpen ? 'active' : ''}`}
         >
           <Sparkles size={18} />
-          <span>Feed</span>
+          <span>{t('nav.bottomFeed')}</span>
         </button>
         <button
           onClick={() => setMyEchoOpen(true)}
           className={`mobile-tab-btn ${myEchoOpen ? 'active' : ''}`}
-          aria-label="My Echo"
+          aria-label={t('nav.myEcho')}
         >
           <div style={{ position: 'relative', display: 'inline-flex' }}>
             <User size={18} />
             {unreadNotifsCount > 0 && (
               <span className="my-echo-nav-badge" style={{ top: '-6px', right: '-8px' }}>
-                {unreadNotifsCount > 9 ? '9+' : unreadNotifsCount}
+                {unreadNotifsCount > 9 ? '9+' : formatNumber(unreadNotifsCount, i18n.language)}
               </span>
             )}
           </div>
-          <span>My Echo</span>
+          <span>{t('nav.myEcho')}</span>
         </button>
         <button
           onClick={handleOpenComposer}
           className="mobile-center-compose-btn"
-          aria-label="New Echo"
+          aria-label={t('nav.echoTitle')}
         >
           <PlusCircle size={24} />
         </button>
@@ -911,14 +918,14 @@ export default function App() {
           className="mobile-tab-btn"
         >
           <CloudRain size={18} />
-          <span>Rain</span>
+          <span>{t('nav.bottomRain')}</span>
         </button>
         <button
           onClick={handleOpenRitual}
           className="mobile-tab-btn"
         >
           <Flame size={18} />
-          <span>Burn</span>
+          <span>{t('nav.bottomBurn')}</span>
         </button>
       </div>
 
@@ -929,10 +936,10 @@ export default function App() {
             <div className="footer-brand">
               <div className="footer-logo">
                 <Heart size={20} className="text-accent" />
-                <span className="footer-title">Echoes</span>
+                <span className="footer-title">{t('brand.name')}</span>
               </div>
               <p className="footer-quote">
-                “Every unspoken word carries a story waiting to be heard. Turn your quietest ache into a bridge of connection.”
+                {t('footer.quote')}
               </p>
             </div>
 
@@ -944,14 +951,14 @@ export default function App() {
                 onClick={() => toggleFooterDropdown('experiences')}
                 aria-expanded={footerDropdowns.experiences}
               >
-                <h4 className="footer-heading">Sanctuary Experiences</h4>
+                <h4 className="footer-heading">{t('footer.experiencesHeading')}</h4>
                 <ChevronDown size={17} className="footer-accordion-icon" />
               </button>
               <ul className={`footer-links-list ${footerDropdowns.experiences ? 'mobile-open' : ''}`}>
-                <li><button type="button" onClick={handleOpenMixer}>Rain & Soundscape Mixer</button></li>
-                <li><button type="button" onClick={handleOpenZenCinema}>Zen Cinema (Auto-Stream)</button></li>
-                <li><button type="button" onClick={handleOpenRitual}>The Sacred Hearth (Burn to Ash)</button></li>
-                <li><button type="button" onClick={openInstallModal}>📱 Install Echoes App</button></li>
+                <li><button type="button" onClick={handleOpenMixer}>{t('nav.mobileMixer')}</button></li>
+                <li><button type="button" onClick={handleOpenZenCinema}>{t('nav.mobileZen')}</button></li>
+                <li><button type="button" onClick={handleOpenRitual}>{t('nav.mobileHearth')}</button></li>
+                <li><button type="button" onClick={openInstallModal}>📱 {t('nav.mobileInstall')}</button></li>
               </ul>
             </div>
 
@@ -963,17 +970,17 @@ export default function App() {
                 onClick={() => toggleFooterDropdown('walls')}
                 aria-expanded={footerDropdowns.walls}
               >
-                <h4 className="footer-heading">Sanctuary Walls</h4>
+                <h4 className="footer-heading">{t('footer.wallsHeading')}</h4>
                 <ChevronDown size={17} className="footer-accordion-icon" />
               </button>
               <ul className={`footer-links-list ${footerDropdowns.walls ? 'mobile-open' : ''}`}>
-                <li><button type="button" onClick={() => { setActiveCategory('regret'); window.scrollTo({ top: 400, behavior: 'smooth' }); }}>Regret Wall</button></li>
-                <li><button type="button" onClick={() => { setActiveCategory('unsent'); window.scrollTo({ top: 400, behavior: 'smooth' }); }}>Unsent Letters</button></li>
-                <li><button type="button" onClick={() => { setActiveCategory('midnight-thoughts'); window.scrollTo({ top: 400, behavior: 'smooth' }); }}>Midnight Thoughts</button></li>
-                <li><button type="button" onClick={() => { setActiveCategory('healing-corner'); window.scrollTo({ top: 400, behavior: 'smooth' }); }}>Healing Corner</button></li>
-                <li><button type="button" onClick={() => { setActiveCategory('random-chaos'); window.scrollTo({ top: 400, behavior: 'smooth' }); }}>Random Chaos</button></li>
-                <li><button type="button" onClick={() => { setActiveCategory('last-words'); window.scrollTo({ top: 400, behavior: 'smooth' }); }}>Last Words Archive</button></li>
-                <li><button type="button" onClick={() => { setActiveCategory('love-notes'); window.scrollTo({ top: 400, behavior: 'smooth' }); }}>Love Notes</button></li>
+                <li><button type="button" onClick={() => { setActiveCategory('regret'); window.scrollTo({ top: 400, behavior: 'smooth' }); }}>{t('categories.regret')}</button></li>
+                <li><button type="button" onClick={() => { setActiveCategory('unsent'); window.scrollTo({ top: 400, behavior: 'smooth' }); }}>{t('categories.unsent')}</button></li>
+                <li><button type="button" onClick={() => { setActiveCategory('midnight-thoughts'); window.scrollTo({ top: 400, behavior: 'smooth' }); }}>{t('categories.midnight-thoughts')}</button></li>
+                <li><button type="button" onClick={() => { setActiveCategory('healing-corner'); window.scrollTo({ top: 400, behavior: 'smooth' }); }}>{t('categories.healing-corner')}</button></li>
+                <li><button type="button" onClick={() => { setActiveCategory('random-chaos'); window.scrollTo({ top: 400, behavior: 'smooth' }); }}>{t('categories.random-chaos')}</button></li>
+                <li><button type="button" onClick={() => { setActiveCategory('last-words'); window.scrollTo({ top: 400, behavior: 'smooth' }); }}>{t('categories.last-words')}</button></li>
+                <li><button type="button" onClick={() => { setActiveCategory('love-notes'); window.scrollTo({ top: 400, behavior: 'smooth' }); }}>{t('categories.love-notes')}</button></li>
               </ul>
             </div>
 
@@ -985,14 +992,14 @@ export default function App() {
                 onClick={() => toggleFooterDropdown('about')}
                 aria-expanded={footerDropdowns.about}
               >
-                <h4 className="footer-heading">About Us</h4>
+                <h4 className="footer-heading">{t('footer.aboutHeading')}</h4>
                 <ChevronDown size={17} className="footer-accordion-icon" />
               </button>
               <ul className={`footer-links-list ${footerDropdowns.about ? 'mobile-open' : ''}`}>
-                <li><button type="button" onClick={handleOpenAbout}>About Echoes</button></li>
-                <li><button type="button" onClick={handleOpenAbout}>Why This Space Exists</button></li>
-                <li><button type="button" onClick={handleOpenAbout}>100% Anonymous Promise</button></li>
-                <li><button type="button" onClick={handleOpenAbout}>Sanctuary Principles</button></li>
+                <li><button type="button" onClick={handleOpenAbout}>{t('footer.aboutEchoes')}</button></li>
+                <li><button type="button" onClick={handleOpenAbout}>{t('footer.whyExists')}</button></li>
+                <li><button type="button" onClick={handleOpenAbout}>{t('footer.anonPromise')}</button></li>
+                <li><button type="button" onClick={handleOpenAbout}>{t('footer.principles')}</button></li>
               </ul>
             </div>
           </div>
@@ -1003,13 +1010,13 @@ export default function App() {
               type="button"
               onClick={handleOpenBeer}
               className={`beer-icon-circle-btn ${beerSadState ? 'sad-wobble' : ''}`}
-              title={beerSadState ? "Arya will drink water today... 💧" : "A little something for the curious ones."}
-              aria-label="Easter egg"
+              title={beerSadState ? t('nav.beerSad') : t('footer.beerNormalCaption')}
+              aria-label={t('nav.beerTip')}
             >
               <span className="beer-emoji">{beerSadState ? '🥺' : '🍺'}</span>
             </button>
             <p className="beer-trigger-caption">
-              {beerSadState ? "Arya is drinking water today... 💧" : "A little something for the curious ones."}
+              {beerSadState ? t('footer.beerSadCaption') : t('footer.beerNormalCaption')}
             </p>
           </div>
 
@@ -1017,21 +1024,21 @@ export default function App() {
 
           <div className="footer-bottom-row">
             <p className="footer-copy">
-              &copy; {new Date().getFullYear()} Echoes • Resting in the rain for {sessionDuration}
+              {t('footer.copyright', { year: new Date().getFullYear(), duration: sessionDuration })}
             </p>
             <div className="footer-bottom-actions">
               <button 
                 type="button"
                 onClick={handleOpenAbout}
                 className="footer-about-pill-btn"
-                aria-label="About Us"
+                aria-label={t('footer.aboutHeading')}
               >
                 <Info size={14} />
-                <span>About Us</span>
+                <span>{t('footer.aboutHeading')}</span>
               </button>
-              <button onClick={scrollToTop} className="back-to-top-btn" aria-label="Back to top">
+              <button onClick={scrollToTop} className="back-to-top-btn" aria-label={t('footer.backToTop')}>
                 <ArrowUp size={16} />
-                <span>Back to Top</span>
+                <span>{t('footer.backToTop')}</span>
               </button>
             </div>
           </div>
@@ -1252,8 +1259,8 @@ export default function App() {
         <aside className="beer-sad-toast" role="status" aria-live="polite">
           <span className="beer-sad-toast-emoji">🥺💧</span>
           <div className="beer-sad-toast-body">
-            <span className="beer-sad-toast-title">No beer today...</span>
-            <span className="beer-sad-toast-sub">Arya will drink water instead. Thanks for visiting though!</span>
+            <span className="beer-sad-toast-title">{t('footer.sadToastTitle')}</span>
+            <span className="beer-sad-toast-sub">{t('footer.sadToastSub')}</span>
           </div>
         </aside>
       )}

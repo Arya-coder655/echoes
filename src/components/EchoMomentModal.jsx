@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   X,
   Trash2,
@@ -18,6 +19,7 @@ import SoulAvatar, {
   getThemeObj
 } from './SoulAvatar';
 import SafetyReportModal from './SafetyReportModal';
+import { formatRelativeTime, formatTimeRemaining, formatNumber } from '../utils/formatters';
 import {
   createEchoMomentInDb,
   deleteEchoMomentInDb,
@@ -36,24 +38,8 @@ const MOMENT_REACTIONS = [
 
 const MOMENT_EMOJIS = ['🌙', '✨', '🌧️', '🕯️', '🫧', '🌊', '🤍', '🌌', '🌿', '🔥', '🥀', '🦋'];
 
-function formatTimeRemaining(expiresAt) {
-  const ms = Math.max(0, Number(expiresAt) - Date.now());
-  const hours = Math.floor(ms / (1000 * 60 * 60));
-  const mins = Math.floor((ms % (1000 * 60 * 60)) / (1000 * 60));
-  if (hours >= 1) return `${hours}h left`;
-  return `${Math.max(1, mins)}m left`;
-}
-
-function formatCreatedAgo(createdAt) {
-  const sec = Math.max(1, Math.floor((Date.now() - Number(createdAt)) / 1000));
-  if (sec < 60) return 'Just now';
-  const min = Math.floor(sec / 60);
-  if (min < 60) return `${min}m ago`;
-  const hr = Math.floor(min / 60);
-  return `${hr}h ago`;
-}
-
 export function EchoMomentCreatorModal({ isOpen, onClose, onCreated, onToast }) {
+  const { t, i18n } = useTranslation();
   const [momentType, setMomentType] = useState(MOMENT_TYPES[0].id);
   const [text, setText] = useState('');
   const [gradientId, setGradientId] = useState('midnight');
@@ -80,29 +66,29 @@ export function EchoMomentCreatorModal({ isOpen, onClose, onCreated, onToast }) 
         isPublic
       });
       if (!res.success) {
-        onToast?.(res.error || 'Could not publish moment.');
+        onToast?.(res.error || t('common.errorGeneric'));
         return;
       }
       onCreated?.(res.moment);
-      onToast?.('Echo Moment shared for 24 hours.');
+      onToast?.(t('moments.toastShared'));
       setText('');
       onClose();
     } catch (err) {
-      onToast?.(err.message || 'Failed to create Echo Moment');
+      onToast?.(err.message || t('common.errorGeneric'));
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <div className="myecho-submodal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label="Create Echo Moment">
+    <div className="myecho-submodal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label={t('moments.createTitle')}>
       <div className="myecho-submodal-panel moment-creator-modal" onClick={(e) => e.stopPropagation()}>
         <div className="submodal-header">
           <div className="submodal-title-group">
             <Sparkles size={18} className="text-accent" />
-            <h3>Release an Echo Moment</h3>
+            <h3>{t('moments.createTitle')}</h3>
           </div>
-          <button type="button" className="submodal-close-btn" onClick={onClose} aria-label="Close">
+          <button type="button" className="submodal-close-btn" onClick={onClose} aria-label={t('common.close')}>
             <X size={18} />
           </button>
         </div>
@@ -118,31 +104,31 @@ export function EchoMomentCreatorModal({ isOpen, onClose, onCreated, onToast }) 
               <div className="moment-preview-top">
                 <span className="moment-type-badge">
                   <span>{moodIcon}</span>
-                  <span>{momentType}</span>
+                  <span>{t(`moments.types.${momentType}`, { defaultValue: momentType })}</span>
                 </span>
                 <span className="moment-expiry-pill">24h</span>
               </div>
               <p className="moment-preview-text">
-                {text.trim() || 'A fleeting thought, feeling, or quiet victory that dissolves in 24 hours...'}
+                {text.trim() || t('moments.previewPlaceholder')}
               </p>
             </div>
 
             <div className="edit-fields-stack">
               <div className="edit-field-group">
-                <label>Moment Chapter</label>
+                <label>{t('moments.chapterLabel')}</label>
                 <div className="moment-types-grid">
-                  {MOMENT_TYPES.map((t) => (
+                  {MOMENT_TYPES.map((mt) => (
                     <button
-                      key={t.id}
+                      key={mt.id}
                       type="button"
-                      className={`moment-type-chip ${momentType === t.id ? 'selected' : ''}`}
+                      className={`moment-type-chip ${momentType === mt.id ? 'selected' : ''}`}
                       onClick={() => {
-                        setMomentType(t.id);
-                        setMoodIcon(t.emoji);
+                        setMomentType(mt.id);
+                        setMoodIcon(mt.emoji);
                       }}
                     >
-                      <span>{t.emoji}</span>
-                      <span>{t.id}</span>
+                      <span>{mt.emoji}</span>
+                      <span>{t(`moments.types.${mt.id}`, { defaultValue: mt.id })}</span>
                     </button>
                   ))}
                 </div>
@@ -150,7 +136,7 @@ export function EchoMomentCreatorModal({ isOpen, onClose, onCreated, onToast }) 
 
               <div className="edit-field-group">
                 <label htmlFor="moment-text-input">
-                  Unspoken Moment <span className="char-counter">{text.length}/280</span>
+                  {t('moments.textLabel')} <span className="char-counter">{formatNumber(text.length, i18n.language)}/{formatNumber(280, i18n.language)}</span>
                 </label>
                 <textarea
                   id="moment-text-input"
@@ -158,30 +144,30 @@ export function EchoMomentCreatorModal({ isOpen, onClose, onCreated, onToast }) 
                   maxLength={280}
                   value={text}
                   onChange={(e) => setText(e.target.value)}
-                  placeholder="Share how tonight feels..."
+                  placeholder={t('moments.textPlaceholder')}
                   required
                 />
               </div>
 
               <div className="edit-field-group">
-                <label>Atmosphere &amp; Gradient</label>
+                <label>{t('moments.gradientLabel')}</label>
                 <div className="moment-gradients-row">
-                  {AVATAR_THEMES.map((t) => (
+                  {AVATAR_THEMES.map((th) => (
                     <button
-                      key={t.id}
+                      key={th.id}
                       type="button"
-                      className={`moment-grad-dot ${gradientId === t.id ? 'selected' : ''}`}
-                      style={{ background: t.gradient }}
-                      onClick={() => setGradientId(t.id)}
-                      title={t.name}
-                      aria-label={t.name}
+                      className={`moment-grad-dot ${gradientId === th.id ? 'selected' : ''}`}
+                      style={{ background: th.gradient }}
+                      onClick={() => setGradientId(th.id)}
+                      title={t(`profileEdit.themes.${th.id}`, { defaultValue: th.name })}
+                      aria-label={t(`profileEdit.themes.${th.id}`, { defaultValue: th.name })}
                     />
                   ))}
                 </div>
               </div>
 
               <div className="edit-field-group">
-                <label>Mood Symbol</label>
+                <label>{t('moments.symbolLabel')}</label>
                 <div className="moment-emojis-row">
                   {MOMENT_EMOJIS.map((em) => (
                     <button
@@ -197,7 +183,7 @@ export function EchoMomentCreatorModal({ isOpen, onClose, onCreated, onToast }) 
               </div>
 
               <div className="edit-field-group">
-                <label>Ambient Motion</label>
+                <label>{t('moments.motionLabel')}</label>
                 <div className="moment-anim-row">
                   {MOMENT_ANIMATIONS.map((a) => (
                     <button
@@ -206,7 +192,7 @@ export function EchoMomentCreatorModal({ isOpen, onClose, onCreated, onToast }) 
                       className={`moment-anim-pill ${animationStyle === a.id ? 'selected' : ''}`}
                       onClick={() => setAnimationStyle(a.id)}
                     >
-                      {a.label}
+                      {t(`moments.animations.${a.id}`, { defaultValue: a.label })}
                     </button>
                   ))}
                 </div>
@@ -216,9 +202,9 @@ export function EchoMomentCreatorModal({ isOpen, onClose, onCreated, onToast }) 
                 <div className="privacy-toggle-info">
                   <div className="privacy-toggle-title">
                     {isPublic ? <Globe size={15} className="text-emerald-400" /> : <Lock size={15} className="text-amber-400" />}
-                    <span>{isPublic ? 'Visible on Shared Profile' : 'Private (Only visible in My Echo)'}</span>
+                    <span>{isPublic ? t('moments.publicTitle') : t('moments.privateTitle')}</span>
                   </div>
-                  <p>All Echo Moments expire automatically after 24 hours.</p>
+                  <p>{t('moments.expiryHint')}</p>
                 </div>
                 <div className={`sanctuary-switch ${isPublic ? 'on' : ''}`}>
                   <div className="switch-thumb" />
@@ -229,16 +215,16 @@ export function EchoMomentCreatorModal({ isOpen, onClose, onCreated, onToast }) 
 
           <div className="submodal-footer">
             <button type="button" className="submodal-btn-secondary" onClick={onClose} disabled={isSubmitting}>
-              Cancel
+              {t('common.cancel')}
             </button>
             <button type="submit" className="submodal-btn-primary" disabled={!text.trim() || isSubmitting}>
               {isSubmitting ? (
                 <>
                   <Loader2 size={15} className="animate-spin" />
-                  <span>Releasing...</span>
+                  <span>{t('moments.releasing')}</span>
                 </>
               ) : (
-                <span>Share Moment (24h)</span>
+                <span>{t('moments.shareBtn')}</span>
               )}
             </button>
           </div>
@@ -259,6 +245,7 @@ export function EchoMomentViewerModal({
   onMomentUpdated,
   onToast
 }) {
+  const { t, i18n } = useTranslation();
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -319,7 +306,7 @@ export function EchoMomentViewerModal({
     try {
       const res = await deleteEchoMomentInDb(activeMoment.id);
       if (res.success) {
-        onToast?.('Echo Moment removed.');
+        onToast?.(t('moments.toastRemoved'));
         onDeleted?.(activeMoment.id);
         setConfirmDelete(false);
         if (moments.length <= 1) {
@@ -328,17 +315,17 @@ export function EchoMomentViewerModal({
           setCurrentIndex(Math.max(0, currentIndex - 1));
         }
       } else {
-        onToast?.(res.error || 'Could not delete moment');
+        onToast?.(res.error || t('common.errorGeneric'));
       }
     } catch (err) {
-      onToast?.(err.message || 'Delete failed');
+      onToast?.(err.message || t('common.errorGeneric'));
     } finally {
       setIsDeleting(false);
     }
   };
 
   return (
-    <div className="moment-viewer-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label="Echo Moment Viewer">
+    <div className="moment-viewer-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label={t('moments.createTitle')}>
       <div
         className={`moment-viewer-stage moment-anim-${activeMoment.animationStyle || 'float'}`}
         style={{ background: theme.gradient }}
@@ -354,7 +341,7 @@ export function EchoMomentViewerModal({
               type="button"
               className={`moment-progress-seg ${idx < currentIndex ? 'seen' : idx === currentIndex ? 'active' : ''}`}
               onClick={() => setCurrentIndex(idx)}
-              aria-label={`Moment ${idx + 1}`}
+              aria-label={`${idx + 1}`}
             />
           ))}
         </div>
@@ -370,20 +357,20 @@ export function EchoMomentViewerModal({
             />
             <div>
               <div className="moment-viewer-name-row">
-                <span className="moment-viewer-name">{profile?.displayName || 'Midnight Soul'}</span>
-                <span className="moment-viewer-time">{formatCreatedAgo(activeMoment.createdAt)}</span>
+                <span className="moment-viewer-name">{profile?.displayName || t('common.stranger')}</span>
+                <span className="moment-viewer-time">{formatRelativeTime(activeMoment.createdAt, i18n.language)}</span>
               </div>
               <div className="moment-viewer-meta">
-                <span>{activeMoment.moodIcon} {activeMoment.momentType}</span>
+                <span>{activeMoment.moodIcon} {t(`moments.types.${activeMoment.momentType}`, { defaultValue: activeMoment.momentType })}</span>
                 <span>&middot;</span>
-                <span className="moment-ttl"><Clock size={10} /> {formatTimeRemaining(activeMoment.expiresAt)}</span>
+                <span className="moment-ttl"><Clock size={10} /> {formatTimeRemaining(activeMoment.expiresAt, i18n.language)}</span>
               </div>
             </div>
           </div>
 
           <div className="moment-viewer-actions">
             {isOwner && (
-              <span className="moment-privacy-chip" title={activeMoment.isPublic ? 'Public Moment' : 'Private Moment'}>
+              <span className="moment-privacy-chip" title={activeMoment.isPublic ? t('moments.publicTitle') : t('moments.privateTitle')}>
                 {activeMoment.isPublic ? <Globe size={12} /> : <Lock size={12} />}
               </span>
             )}
@@ -392,8 +379,8 @@ export function EchoMomentViewerModal({
                 type="button"
                 className="moment-viewer-icon-btn"
                 onClick={() => setReportMomentId(activeMoment.id)}
-                title="Report this Echo Moment"
-                aria-label="Report Echo Moment"
+                title={t('report.momentTitle')}
+                aria-label={t('report.momentTitle')}
               >
                 <Flag size={15} />
               </button>
@@ -403,22 +390,22 @@ export function EchoMomentViewerModal({
                 type="button"
                 className="moment-viewer-icon-btn danger"
                 onClick={() => setConfirmDelete(true)}
-                title="Delete this Echo Moment"
-                aria-label="Delete Moment"
+                title={t('moments.deleteBtn')}
+                aria-label={t('moments.deleteBtn')}
               >
                 <Trash2 size={16} />
               </button>
             )}
-            <button type="button" className="moment-viewer-icon-btn" onClick={onClose} aria-label="Close Moment">
+            <button type="button" className="moment-viewer-icon-btn" onClick={onClose} aria-label={t('common.close')}>
               <X size={18} />
             </button>
           </div>
         </div>
 
-        {/* Center Content */}
+        {/* Center Content (UGC preserved verbatim!) */}
         <div className="moment-viewer-body">
           <div className="moment-viewer-emoji-hero">{activeMoment.moodIcon}</div>
-          <span className="moment-viewer-chapter-label">{activeMoment.momentType}</span>
+          <span className="moment-viewer-chapter-label">{t(`moments.types.${activeMoment.momentType}`, { defaultValue: activeMoment.momentType })}</span>
           <p className="moment-viewer-text">&ldquo;{activeMoment.text}&rdquo;</p>
         </div>
 
@@ -428,7 +415,7 @@ export function EchoMomentViewerModal({
             type="button"
             className="moment-nav-arrow prev"
             onClick={() => setCurrentIndex(i => i - 1)}
-            aria-label="Previous Moment"
+            aria-label={t('common.back')}
           >
             <ChevronLeft size={22} />
           </button>
@@ -438,7 +425,7 @@ export function EchoMomentViewerModal({
             type="button"
             className="moment-nav-arrow next"
             onClick={() => setCurrentIndex(i => i + 1)}
-            aria-label="Next Moment"
+            aria-label={t('hero.nextQuote')}
           >
             <ChevronRight size={22} />
           </button>
@@ -447,10 +434,11 @@ export function EchoMomentViewerModal({
         {/* Priority 5: Moment Emotional Reactions & Owner Breakdown */}
         <div className="moment-reactions-tray">
           {!isOwner && !isExpired ? (
-            <div className="moment-reaction-pills" role="group" aria-label="Send emotional reaction to Echo Moment">
+            <div className="moment-reaction-pills" role="group" aria-label={t('comments.title')}>
               {MOMENT_REACTIONS.map((rx) => {
                 const count = Number(activeMoment.breakdown?.[rx.id] || 0);
                 const selected = activeMoment.userReaction === rx.id;
+                const rxLabel = t(`comments.reactions.${rx.id}.label`, { defaultValue: rx.label });
                 return (
                   <button
                     key={rx.id}
@@ -458,10 +446,10 @@ export function EchoMomentViewerModal({
                     className={`moment-rx-pill ${selected ? 'selected' : ''}`}
                     onClick={() => handleToggleMomentReaction(rx.id)}
                     disabled={Boolean(reactingId)}
-                    title={rx.label}
+                    title={rxLabel}
                   >
                     <span>{rx.emoji}</span>
-                    {count > 0 && <span className="moment-rx-count">{count}</span>}
+                    {count > 0 && <span className="moment-rx-count">{formatNumber(count, i18n.language)}</span>}
                   </button>
                 );
               })}
@@ -469,12 +457,12 @@ export function EchoMomentViewerModal({
           ) : (
             <div className="moment-owner-rx-summary">
               {Number(activeMoment.reactionsCount || 0) === 0 ? (
-                <span>{isExpired ? 'Moment expired after 24h' : 'Awaiting gentle reactions from strangers'}</span>
+                <span>{isExpired ? t('moments.expired24h') : t('moments.awaitingReactions')}</span>
               ) : (
                 <div className="moment-owner-breakdown">
                   {MOMENT_REACTIONS.filter((rx) => Number(activeMoment.breakdown?.[rx.id] || 0) > 0).map((rx) => (
                     <span key={rx.id} className="moment-rx-chip">
-                      {rx.emoji} {activeMoment.breakdown[rx.id]}
+                      {rx.emoji} {formatNumber(activeMoment.breakdown[rx.id], i18n.language)}
                     </span>
                   ))}
                 </div>
@@ -485,7 +473,7 @@ export function EchoMomentViewerModal({
 
         {/* Footer Handle */}
         <div className="moment-viewer-footer">
-          <span>@{profile?.username || 'soul'} &middot; Echoes Sanctuary</span>
+          <span>@{profile?.username || 'soul'} &middot; {t('brand.fullName')}</span>
         </div>
 
         {/* Report Moment Submodal */}
@@ -493,7 +481,7 @@ export function EchoMomentViewerModal({
           isOpen={Boolean(reportMomentId)}
           targetType="moment"
           targetId={reportMomentId}
-          targetLabel={profile?.displayName ? `${profile.displayName}'s Moment` : 'this Echo Moment'}
+          targetLabel={profile?.displayName ? `${profile.displayName}` : t('report.momentTitle')}
           onClose={() => setReportMomentId(null)}
           onToast={onToast}
         />
@@ -502,14 +490,14 @@ export function EchoMomentViewerModal({
         {confirmDelete && (
           <div className="moment-delete-overlay" onClick={() => !isDeleting && setConfirmDelete(false)}>
             <div className="moment-delete-card" onClick={(e) => e.stopPropagation()}>
-              <h4>Delete this Echo Moment?</h4>
-              <p>It will dissolve immediately and cannot be recovered.</p>
+              <h4>{t('moments.deleteTitle')}</h4>
+              <p>{t('moments.deleteDesc')}</p>
               <div className="moment-delete-actions">
                 <button type="button" className="submodal-btn-secondary compact" onClick={() => setConfirmDelete(false)} disabled={isDeleting}>
-                  Keep
+                  {t('common.keep')}
                 </button>
                 <button type="button" className="submodal-btn-danger compact" onClick={handleDelete} disabled={isDeleting}>
-                  {isDeleting ? 'Deleting...' : 'Delete Moment'}
+                  {isDeleting ? t('common.deleting') : t('moments.deleteBtn')}
                 </button>
               </div>
             </div>

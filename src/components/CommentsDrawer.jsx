@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   X,
   Send,
@@ -24,6 +25,7 @@ import {
 import EmojiGifPicker from './EmojiGifPicker';
 import CommentShareModal from './CommentShareModal';
 import CommentReportModal from './CommentReportModal';
+import { formatRelativeTime, formatNumber } from '../utils/formatters';
 import {
   addCommentInDb,
   toggleCommentReactionInDb,
@@ -57,18 +59,6 @@ const CRISIS_KEYWORDS = [
   'kill myself', 'suicide', 'end my life', 'want to die',
   'hurt myself', 'self harm', 'hang myself', 'no reason to live'
 ];
-
-function formatTime(timestamp) {
-  if (!timestamp) return 'Recently';
-  const diffSec = Math.floor((Date.now() - Number(timestamp)) / 1000);
-  if (diffSec < 60) return 'Just now';
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHour = Math.floor(diffMin / 60);
-  if (diffHour < 24) return `${diffHour}h ago`;
-  const diffDays = Math.floor(diffHour / 24);
-  return `${diffDays}d ago`;
-}
 
 /**
  * Organizes comments into tree hierarchy with collapse states and depth tracking.
@@ -108,6 +98,7 @@ function buildCommentTree(comments) {
 }
 
 export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, onToast, onCommentDeleted }) {
+  const { t, i18n } = useTranslation();
   const [commentsList, setCommentsList] = useState([]);
   const [commentText, setCommentText] = useState('');
   const [replyingTo, setReplyingTo] = useState(null); // { id, text, author }
@@ -355,13 +346,13 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
       const res = await deleteCommentInDb(commentToDelete.id);
       if (!res.success) {
         if (res.status === 403) {
-          onToast?.('Forbidden: You can only delete reflections you personally created.');
+          onToast?.(t('common.errorGeneric'));
         } else {
-          onToast?.(res.error || 'Failed to delete reflection.');
+          onToast?.(res.error || t('comments.toastFailed'));
         }
         refreshComments();
       } else {
-        onToast?.('Your reflection has been released.');
+        onToast?.(t('comments.toastDeleted'));
         if (onCommentDeleted) onCommentDeleted(echo.id, commentToDelete.id);
       }
     } catch (err) {
@@ -398,9 +389,11 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
   };
 
   // Send a Quick Warmth
-  const handleSendQuickWarmth = async (pill) => {
+  const translatedWarmthTexts = t('comments.warmthPills', { returnObjects: true });
+  const handleSendQuickWarmth = async (pill, idx) => {
     setIsSubmitting(true);
-    const warmthText = `${pill.emoji} ${pill.text}`;
+    const localizedLabel = Array.isArray(translatedWarmthTexts) && translatedWarmthTexts[idx] ? translatedWarmthTexts[idx] : pill.text;
+    const warmthText = `${pill.emoji} ${localizedLabel}`;
     try {
       const parentId = replyingTo ? replyingTo.id : null;
       const res = await addCommentInDb(echo.id, warmthText, parentId, null, true);
@@ -419,7 +412,7 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
       setCommentsList((prev) => [...prev, newComment]);
       if (onAddComment) onAddComment(echo.id, warmthText, parentId, null, true);
       setReplyingTo(null);
-      onToast?.('Your gentle warmth has been released to this stranger. ✨');
+      onToast?.(t('comments.toastWarmth'));
     } catch (err) {
       console.error('Failed sending warmth:', err);
     } finally {
@@ -448,7 +441,7 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
   const handleSelectGif = (gifUrl) => {
     setAttachedGif(gifUrl);
     setPickerOpen(false);
-    onToast?.('Visual emotion attached.');
+    onToast?.(t('comments.toastGifAttached'));
   };
 
   // Submit comment
@@ -492,7 +485,7 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
       }, 100);
     } catch (err) {
       console.error('Failed submitting comment:', err);
-      onToast?.('Failed to share reflection. Please try again.');
+      onToast?.(t('comments.toastFailed'));
     } finally {
       setIsSubmitting(false);
     }
@@ -535,11 +528,11 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
         {item.isDeleted ? (
           <div className="comment-bubble comment-bubble-deleted">
             <div className="comment-author muted-author">
-              <span className="comment-author-name">Stranger</span>
+              <span className="comment-author-name">{t('common.stranger')}</span>
               <span className="comment-author-sep">&middot;</span>
-              <span className="comment-time">{formatTime(item.time || item.timestamp)}</span>
+              <span className="comment-time">{formatRelativeTime(item.time || item.timestamp, i18n.language)}</span>
             </div>
-            <p className="comment-deleted-text">[This reflection was deleted by its author.]</p>
+            <p className="comment-deleted-text">{t('comments.deletedText')}</p>
           </div>
         ) : (
           <div
@@ -558,11 +551,11 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                 <div className="avatar-placeholder">
                   <User size={12} />
                 </div>
-                <span className="comment-author-name">Stranger</span>
-                {isOwn && <span className="own-reflection-badge">You</span>}
-                {item.isWarmth && <span className="warmth-badge">✨ Gentle Warmth</span>}
+                <span className="comment-author-name">{t('common.stranger')}</span>
+                {isOwn && <span className="own-reflection-badge">{t('common.you')}</span>}
+                {item.isWarmth && <span className="warmth-badge">{t('comments.warmthBadge')}</span>}
                 <span className="comment-author-sep">&middot;</span>
-                <span className="comment-time">{formatTime(item.time || item.timestamp)}</span>
+                <span className="comment-time">{formatRelativeTime(item.time || item.timestamp, i18n.language)}</span>
               </div>
 
               {/* Quick Actions Menu (Share, Report, Options for Own) */}
@@ -571,8 +564,8 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                   type="button"
                   className="comment-top-icon-btn"
                   onClick={() => setShareModalComment(item)}
-                  title="Share this reflection"
-                  aria-label="Share this reflection"
+                  title={t('comments.shareReflection')}
+                  aria-label={t('comments.shareReflection')}
                 >
                   <Share2 size={13} />
                 </button>
@@ -580,8 +573,8 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                   type="button"
                   className="comment-top-icon-btn report-btn"
                   onClick={() => setReportModalComment(item)}
-                  title="Report reflection to guardians"
-                  aria-label="Report reflection"
+                  title={t('comments.reportReflection')}
+                  aria-label={t('comments.reportReflection')}
                 >
                   <Flag size={12} />
                 </button>
@@ -596,8 +589,8 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                         e.stopPropagation();
                         setActiveOptionsMenuId(activeOptionsMenuId === item.id ? null : item.id);
                       }}
-                      title="Reflection options"
-                      aria-label="Reflection options"
+                      title={t('comments.options')}
+                      aria-label={t('comments.options')}
                     >
                       <MoreHorizontal size={13} />
                     </button>
@@ -617,7 +610,7 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                             }}
                           >
                             <Trash2 size={13} />
-                            <span>Delete reflection</span>
+                            <span>{t('comments.deleteReflection')}</span>
                           </button>
                         ) : (
                           <>
@@ -629,16 +622,16 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                                 setActiveOptionsMenuId(null);
                                 const res = await muteUserInDb('comment', item.id);
                                 if (res.success) {
-                                  onToast?.('Stranger muted quietly.');
+                                  onToast?.(t('comments.toastMuted'));
                                   window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
                                   refreshComments();
                                 } else {
-                                  onToast?.(res.error || 'Could not mute this stranger.');
+                                  onToast?.(res.error || t('common.errorGeneric'));
                                 }
                               }}
                             >
                               <VolumeX size={13} />
-                              <span>Mute stranger</span>
+                              <span>{t('comments.muteStranger')}</span>
                             </button>
                             <button
                               type="button"
@@ -648,16 +641,16 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                                 setActiveOptionsMenuId(null);
                                 const res = await blockUserInDb('comment', item.id);
                                 if (res.success) {
-                                  onToast?.('Stranger blocked safely. Their reflections are hidden.');
+                                  onToast?.(t('comments.toastBlocked'));
                                   window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
                                   refreshComments();
                                 } else {
-                                  onToast?.(res.error || 'Could not block this stranger.');
+                                  onToast?.(res.error || t('common.errorGeneric'));
                                 }
                               }}
                             >
                               <ShieldBan size={13} />
-                              <span>Block stranger</span>
+                              <span>{t('comments.blockStranger')}</span>
                             </button>
                           </>
                         )}
@@ -668,7 +661,7 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
               </div>
             </div>
 
-            {/* Comment Body */}
+            {/* Comment Body (UGC preserved verbatim!) */}
             {item.text && <p className="comment-body">{item.text}</p>}
 
             {/* Attached GIF preview */}
@@ -690,7 +683,7 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
               </div>
             )}
 
-            {/* Actions Bar: Reaction Pill, Reply, Focus (Candle removed) */}
+            {/* Actions Bar: Reaction Pill, Reply, Focus */}
             <div className="comment-actions-bar">
               {/* Heart / Emotion Reaction Pill */}
               <div className="reaction-wrapper">
@@ -701,14 +694,14 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                   }`}
                   onClick={() => handleReaction(item.id, item.userReaction ? item.userReaction : 'heart')}
                   onMouseEnter={() => setActiveReactionMenuId(item.id)}
-                  title="Appreciate this reflection"
-                  aria-label="React to reflection"
+                  title={t('comments.heart')}
+                  aria-label={t('comments.heart')}
                 >
                   <span className="reaction-btn-icon">
                     {activeReactionDef ? activeReactionDef.emoji : <Heart size={13} />}
                   </span>
                   <span className="reaction-count-text">
-                    {item.reactionsCount > 0 ? item.reactionsCount : 'Heart'}
+                    {item.reactionsCount > 0 ? formatNumber(item.reactionsCount, i18n.language) : t('comments.heart')}
                   </span>
                 </button>
 
@@ -718,18 +711,22 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                     className="emotional-reaction-popover"
                     onMouseLeave={() => setActiveReactionMenuId(null)}
                   >
-                    {EMOTIONAL_REACTIONS.map((rx) => (
-                      <button
-                        key={rx.id}
-                        type="button"
-                        className={`emotion-select-pill ${item.userReaction === rx.id ? 'active' : ''}`}
-                        onClick={() => handleReaction(item.id, rx.id)}
-                        title={`${rx.label} — "${rx.desc}"`}
-                      >
-                        <span className="emotion-emoji">{rx.emoji}</span>
-                        <span className="emotion-tooltip">{rx.label}</span>
-                      </button>
-                    ))}
+                    {EMOTIONAL_REACTIONS.map((rx) => {
+                      const rxLabel = t(`comments.reactions.${rx.id}.label`, { defaultValue: rx.label });
+                      const rxDesc = t(`comments.reactions.${rx.id}.desc`, { defaultValue: rx.desc });
+                      return (
+                        <button
+                          key={rx.id}
+                          type="button"
+                          className={`emotion-select-pill ${item.userReaction === rx.id ? 'active' : ''}`}
+                          onClick={() => handleReaction(item.id, rx.id)}
+                          title={`${rxLabel} — "${rxDesc}"`}
+                        >
+                          <span className="emotion-emoji">{rx.emoji}</span>
+                          <span className="emotion-tooltip">{rxLabel}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -739,11 +736,11 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                 type="button"
                 className="comment-reply-action-btn"
                 onClick={() => handleStartReply(item)}
-                title="Reply to this stranger"
-                aria-label="Reply to stranger"
+                title={t('comments.reply')}
+                aria-label={t('comments.reply')}
               >
                 <CornerDownRight size={12} />
-                <span>Reply</span>
+                <span>{t('comments.reply')}</span>
               </button>
 
               {/* Focus Thread View (for root comments with replies) */}
@@ -752,10 +749,10 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                   type="button"
                   className="comment-focus-thread-btn"
                   onClick={() => setFocusedThreadRootId(focusedThreadRootId === item.id ? null : item.id)}
-                  title="Focus conversation thread"
+                  title={t('comments.focus')}
                 >
                   <Sparkles size={11} />
-                  <span>Focus</span>
+                  <span>{t('comments.focus')}</span>
                 </button>
               )}
             </div>
@@ -774,14 +771,14 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                 <>
                   <ChevronDown size={13} />
                   <span>
-                    Show {item.replies.length} {item.replies.length === 1 ? 'reply' : 'replies'}
+                    {t('comments.showReplies', { count: item.replies.length })}
                   </span>
                 </>
               ) : (
                 <>
                   <ChevronUp size={13} />
                   <span>
-                    Hide {item.replies.length} {item.replies.length === 1 ? 'reply' : 'replies'}
+                    {t('comments.hideReplies', { count: item.replies.length })}
                   </span>
                 </>
               )}
@@ -811,16 +808,16 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                   type="button"
                   className="drawer-back-btn"
                   onClick={() => setFocusedThreadRootId(null)}
-                  title="Return to full conversation"
+                  title={t('comments.allReflections')}
                 >
                   <ArrowLeft size={16} />
-                  <span>All Reflections</span>
+                  <span>{t('comments.allReflections')}</span>
                 </button>
               ) : (
                 <>
                   <MessageCircle size={20} className="text-accent" />
-                  <h3 className="drawer-title">Stranger Reflections</h3>
-                  <span className="drawer-counter">{commentsList.length}</span>
+                  <h3 className="drawer-title">{t('comments.title')}</h3>
+                  <span className="drawer-counter">{formatNumber(commentsList.length, i18n.language)}</span>
                 </>
               )}
             </div>
@@ -832,24 +829,24 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value)}
                   className="drawer-sort-select"
-                  aria-label="Sort reflections"
+                  aria-label={t('comments.title')}
                 >
-                  <option value="relevance">✨ Most Relevant</option>
-                  <option value="newest">🕒 Newest First</option>
-                  <option value="oldest">📜 Oldest First</option>
-                  <option value="loved">❤️ Most Loved</option>
+                  <option value="relevance">{t('comments.sortRelevance')}</option>
+                  <option value="newest">{t('comments.sortNewest')}</option>
+                  <option value="oldest">{t('comments.sortOldest')}</option>
+                  <option value="loved">{t('comments.sortLoved')}</option>
                 </select>
               </div>
             )}
 
-            <button className="drawer-close-btn" onClick={onClose} aria-label="Close reflections">
+            <button className="drawer-close-btn" onClick={onClose} aria-label={t('common.close')}>
               <X size={20} />
             </button>
           </div>
 
           {/* Echo Mini Context Card */}
           <div className="drawer-echo-summary">
-            <div className="summary-recipient">{echo.name || 'Anonymous'}</div>
+            <div className="summary-recipient">{echo.name || t('common.anonymous')}</div>
             <p className="summary-message">"{echo.message}"</p>
           </div>
 
@@ -857,22 +854,25 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
           <div className="quick-warmth-strip">
             <span className="warmth-strip-label">
               <Flame size={12} className="text-amber-400" />
-              <span>Send Warmth:</span>
+              <span>{t('comments.sendWarmth')}</span>
             </span>
             <div className="warmth-pills-row">
-              {QUICK_WARMTH_PILLS.map((pill, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  className="warmth-pill-btn"
-                  onClick={() => handleSendQuickWarmth(pill)}
-                  disabled={isSubmitting}
-                  title={`Send: "${pill.text}"`}
-                >
-                  <span className="warmth-pill-emoji">{pill.emoji}</span>
-                  <span className="warmth-pill-text">{pill.text}</span>
-                </button>
-              ))}
+              {QUICK_WARMTH_PILLS.map((pill, i) => {
+                const label = Array.isArray(translatedWarmthTexts) && translatedWarmthTexts[i] ? translatedWarmthTexts[i] : pill.text;
+                return (
+                  <button
+                    key={i}
+                    type="button"
+                    className="warmth-pill-btn"
+                    onClick={() => handleSendQuickWarmth(pill, i)}
+                    disabled={isSubmitting}
+                    title={label}
+                  >
+                    <span className="warmth-pill-emoji">{pill.emoji}</span>
+                    <span className="warmth-pill-text">{label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -881,9 +881,9 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
             {commentsList.length === 0 ? (
               <div className="no-comments-state">
                 <Heart size={32} className="empty-heart-icon" />
-                <p className="no-comments-text">No reflections shared yet.</p>
+                <p className="no-comments-text">{t('comments.emptyTitle')}</p>
                 <span className="no-comments-sub">
-                  Be the first stranger to leave a gentle, comforting word.
+                  {t('comments.emptySub')}
                 </span>
               </div>
             ) : (
@@ -898,8 +898,7 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
             <div className="drawer-crisis-support-banner">
               <Sparkles size={16} className="text-amber-400 flex-shrink-0" />
               <div className="crisis-banner-text">
-                <strong>You are not alone.</strong> If you or someone you know is in deep distress,
-                compassionate help is available 24/7:{' '}
+                <strong>{t('comments.crisisStrong')}</strong> {t('comments.crisisBody')}{' '}
                 <span className="crisis-helplines">988 (US/CA) &bull; 112 (EU) &bull; 9152987821 (AASRA)</span>.
               </div>
             </div>
@@ -913,7 +912,7 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                 <div className="reply-banner-content">
                   <CornerDownRight size={13} className="reply-banner-icon" />
                   <span className="reply-banner-text">
-                    Replying to <strong>Stranger</strong>: &ldquo;
+                    {t('comments.replyingTo', { author: t('common.stranger') })}: &ldquo;
                     {replyingTo.text.slice(0, 36)}
                     {replyingTo.text.length > 36 ? '…' : ''}
                     &rdquo;
@@ -923,8 +922,8 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                   type="button"
                   className="reply-banner-cancel-btn"
                   onClick={handleCancelReply}
-                  aria-label="Cancel reply"
-                  title="Cancel reply"
+                  aria-label={t('comments.cancelReply')}
+                  title={t('comments.cancelReply')}
                 >
                   <X size={13} />
                 </button>
@@ -951,8 +950,8 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                   type="button"
                   className="remove-attached-gif-btn"
                   onClick={() => setAttachedGif(null)}
-                  title="Remove GIF"
-                  aria-label="Remove GIF"
+                  title={t('common.close')}
+                  aria-label={t('common.close')}
                 >
                   <X size={12} />
                 </button>
@@ -965,8 +964,8 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                 ref={inputRef}
                 placeholder={
                   replyingTo
-                    ? 'Reply to Stranger anonymously...'
-                    : 'Leave a comforting reflection or supportive word...'
+                    ? t('comments.replyPlaceholder')
+                    : t('comments.placeholder')
                 }
                 value={commentText}
                 onChange={(e) => setCommentText(e.target.value)}
@@ -996,8 +995,8 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                         setPickerOpen(true);
                       }
                     }}
-                    title="Insert emotion emoji"
-                    aria-label="Open emoji picker"
+                    title={t('emoji.tabsEmojis')}
+                    aria-label={t('emoji.tabsEmojis')}
                   >
                     <Smile size={18} />
                   </button>
@@ -1014,13 +1013,13 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                         setPickerOpen(true);
                       }
                     }}
-                    title="Attach emotional GIF"
-                    aria-label="Open GIF picker"
+                    title={t('emoji.tabsGifs')}
+                    aria-label={t('emoji.tabsGifs')}
                   >
                     <ImageIcon size={18} />
                   </button>
 
-                  <span className="composer-char-count">{commentText.length}/500</span>
+                  <span className="composer-char-count">{formatNumber(commentText.length, i18n.language)}/{formatNumber(500, i18n.language)}</span>
                 </div>
 
                 <button
@@ -1028,8 +1027,8 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                   onClick={handleSubmit}
                   disabled={(!commentText.trim() && !attachedGif) || isSubmitting}
                   className="drawer-send-btn"
-                  title={replyingTo ? 'Send reply to stranger' : 'Send reflection'}
-                  aria-label={replyingTo ? 'Send reply to stranger' : 'Send reflection'}
+                  title={t('common.submit')}
+                  aria-label={t('common.submit')}
                 >
                   {isSubmitting ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
                 </button>
@@ -1048,7 +1047,7 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
             )}
 
             <div className="drawer-hint-text">
-              All interactions are completely anonymous between strangers. Enter to send, Shift+Enter for newline.
+              {t('comments.hintFooter')}
             </div>
           </form>
         </div>
@@ -1087,9 +1086,9 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
             <div className="comment-delete-modal-icon">
               <Trash2 size={24} />
             </div>
-            <h4 className="comment-delete-modal-title">Delete this reflection?</h4>
+            <h4 className="comment-delete-modal-title">{t('comments.deleteModalTitle')}</h4>
             <p className="comment-delete-modal-desc">
-              This reflection will be removed. This action cannot be undone.
+              {t('comments.deleteModalDesc')}
             </p>
             <div className="comment-delete-modal-actions">
               <button
@@ -1098,7 +1097,7 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                 onClick={() => setConfirmDeleteComment(null)}
                 disabled={isDeleting}
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -1106,7 +1105,7 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                 onClick={() => executeDeleteComment(confirmDeleteComment)}
                 disabled={isDeleting}
               >
-                {isDeleting ? <Loader2 size={15} className="animate-spin" /> : 'Delete'}
+                {isDeleting ? <Loader2 size={15} className="animate-spin" /> : t('common.delete')}
               </button>
             </div>
           </div>

@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 
 /**
  * Modern Minimal Pure Black Splash Screen
@@ -6,6 +7,7 @@ import React, { useEffect, useState, useRef } from 'react';
  * white typography, and silky smooth fade-out transition.
  */
 export default function SplashScreen({ isReady = true, onFinish, minDuration = 1200 }) {
+  const { t } = useTranslation();
   const [mounted, setMounted] = useState(true);
   const [isFading, setIsFading] = useState(false);
   const mountTimeRef = useRef(Date.now());
@@ -55,7 +57,7 @@ export default function SplashScreen({ isReady = true, onFinish, minDuration = 1
     <div 
       className={`echoes-splash-screen ${isFading ? 'is-fading' : ''}`}
       role="status"
-      aria-label="Welcome to Echoes Sanctuary"
+      aria-label={t('brand.tagline')}
     >
       <div className="splash-ambient-glow" />
       
@@ -66,7 +68,7 @@ export default function SplashScreen({ isReady = true, onFinish, minDuration = 1
           <div className="splash-logo-frame">
             <img 
               src={`${import.meta.env.BASE_URL}pwa-192x192.png`} 
-              alt="Echoes Logo" 
+              alt={t('brand.name')} 
               className="splash-logo-img"
               onError={(e) => {
                 e.target.onerror = null;
@@ -78,14 +80,14 @@ export default function SplashScreen({ isReady = true, onFinish, minDuration = 1
 
         {/* Clean, Modern White Typography */}
         <div className="splash-typography-block">
-          <h1 className="splash-title">ECHOES</h1>
-          <p className="splash-tagline">Where unspoken words finally find peace.</p>
+          <h1 className="splash-title">{t('brand.name').toUpperCase()}</h1>
+          <p className="splash-tagline">{t('brand.tagline')}</p>
         </div>
 
         {/* Minimal Progress Indicator */}
         <div className="splash-status-indicator">
           <div className="splash-pulse-dot" />
-          <span className="splash-status-text">Entering sanctuary</span>
+          <span className="splash-status-text">{t('system.openingPortal')}</span>
         </div>
       </div>
     </div>

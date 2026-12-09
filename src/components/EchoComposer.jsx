@@ -1,4 +1,5 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { 
   X, 
   Send, 
@@ -19,6 +20,7 @@ import {
 import confetti from 'canvas-confetti';
 import { THEME_PALETTES, CATEGORIES } from '../data/initialEchoes';
 import ThanosAshBurn from './ThanosAshBurn';
+import { formatNumber } from '../utils/formatters';
 
 const renderCatIcon = (iconName) => {
   switch (iconName) {
@@ -34,6 +36,7 @@ const renderCatIcon = (iconName) => {
 };
 
 export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
+  const { t, i18n } = useTranslation();
   const [category, setCategory] = useState('regret');
   const [name, setName] = useState('');
   const [message, setMessage] = useState('');
@@ -77,6 +80,17 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
     };
   }, [isOpen, isBurningAsh, onClose]);
 
+  const handleAshBurnComplete = useCallback(() => {
+    setIsBurningAsh(false);
+    setIsBurnSuccess(true);
+    setMessage('');
+    setName('');
+    setImagePreview('');
+    if (typeof onToast === 'function') {
+      onToast(t('composer.toastBurned'));
+    }
+  }, [onToast, t]);
+
   if (!isOpen) return null;
 
   const currentTheme = THEME_PALETTES.find((t) => t.id === selectedThemeId) || THEME_PALETTES[0];
@@ -86,7 +100,7 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
     if (!file) return;
 
     if (file.size > 2 * 1024 * 1024) {
-      setError('Image must be under 2MB.');
+      setError(t('composer.errImageSize'));
       return;
     }
 
@@ -112,7 +126,7 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
     if (isSubmitting || isBurningAsh) return;
 
     if (!message || !message.trim()) {
-      const err = 'Please write what you wish to release to the flames first.';
+      const err = t('composer.errBurnEmpty');
       setError(err);
       if (typeof onToast === 'function') onToast(err);
       formRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
@@ -136,17 +150,6 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
     }, 300);
   };
 
-  const handleAshBurnComplete = useCallback(() => {
-    setIsBurningAsh(false);
-    setIsBurnSuccess(true);
-    setMessage('');
-    setName('');
-    setImagePreview('');
-    if (typeof onToast === 'function') {
-      onToast('Consumed by sacred fire. Your message turned to ash without ever being posted.');
-    }
-  }, [onToast]);
-
   const handleSubmit = async (e) => {
     if (e) {
       if (typeof e.preventDefault === 'function') e.preventDefault();
@@ -156,7 +159,7 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
     if (isSubmitting || isBurningAsh) return;
 
     if (!message || !message.trim()) {
-      const err = 'Please write an unspoken word or message.';
+      const err = t('composer.errEmpty');
       setError(err);
       if (typeof onToast === 'function') onToast(err);
       formRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
@@ -165,7 +168,7 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
     }
 
     if (message.trim().length < 5) {
-      const err = 'Message should be at least 5 characters long.';
+      const err = t('composer.errMinLen');
       setError(err);
       if (typeof onToast === 'function') onToast(err);
       formRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
@@ -174,7 +177,7 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
     }
 
     if (message.trim().length > 2000) {
-      const err = 'Message exceeds 2,000 characters.';
+      const err = t('composer.errMaxLen');
       setError(err);
       if (typeof onToast === 'function') onToast(err);
       formRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
@@ -183,7 +186,7 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
 
     const linkMatches = message.match(/(http:\/\/|https:\/\/|www\.)\S+/gi);
     if (linkMatches && linkMatches.length > 2) {
-      const err = 'Echoes is an anonymous sanctuary for reflections, not for links or advertising.';
+      const err = t('composer.errSpamLinks');
       setError(err);
       if (typeof onToast === 'function') onToast(err);
       formRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
@@ -225,14 +228,14 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
       }
 
       if (typeof onToast === 'function') {
-        onToast('Your echo has been released into the sanctuary.');
+        onToast(t('composer.toastReleased'));
       }
       if (typeof onClose === 'function') {
         onClose();
       }
     } catch (err) {
       console.error('Error publishing echo:', err);
-      const errMsg = 'Failed to release echo. Please try again.';
+      const errMsg = t('composer.errFailed');
       setError(errMsg);
       if (typeof onToast === 'function') {
         onToast(errMsg);
@@ -260,11 +263,11 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
           <div className="composer-title-wrap">
             <Sparkles size={20} className="text-accent" />
             <div>
-              <h3 className="composer-title">Echo Your Heart</h3>
-              <span className="composer-subtitle">Release an unspoken word or burn it to ash in the sacred hearth</span>
+              <h3 className="composer-title">{t('composer.title')}</h3>
+              <span className="composer-subtitle">{t('composer.subtitle')}</span>
             </div>
           </div>
-          <button className="composer-close-btn" onClick={onClose} aria-label="Close composer">
+          <button className="composer-close-btn" onClick={onClose} aria-label={t('common.close')}>
             <X size={20} />
           </button>
         </div>
@@ -277,10 +280,9 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
                 <div className="ashes-icon-wrap">
                   <Sparkles size={36} className="text-amber-400" />
                 </div>
-                <h3 className="ashes-title">Consumed by Sacred Fire</h3>
+                <h3 className="ashes-title">{t('composer.ashesTitle')}</h3>
                 <p className="ashes-description">
-                  Your words have disintegrated into ash and stardust. They were never posted, saved, or shared with anyone.
-                  Take a long, deep breath—your burden has completely dissolved into peace.
+                  {t('composer.ashesDesc')}
                 </p>
                 <div className="ashes-actions">
                   <button 
@@ -289,14 +291,14 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
                     className="burn-another-btn"
                   >
                     <RefreshCw size={15} />
-                    <span>Write Another Reflection</span>
+                    <span>{t('composer.writeAnother')}</span>
                   </button>
                   <button 
                     type="button" 
                     onClick={onClose} 
                     className="peace-btn"
                   >
-                    Walk in Peace
+                    {t('composer.walkInPeace')}
                   </button>
                 </div>
               </div>
@@ -313,7 +315,7 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
 
                   {/* Category Selector */}
                   <div className="form-group">
-                    <label className="form-label">Choose Sanctuary Wall</label>
+                    <label className="form-label">{t('composer.chooseWall')}</label>
                     <div className="category-select-buttons">
                       {CATEGORIES.filter((c) => c.id !== 'all').map((cat) => (
                         <button
@@ -323,7 +325,7 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
                           className={`cat-btn ${category === cat.id ? 'active' : ''}`}
                         >
                           <span className="cat-btn-icon">{renderCatIcon(cat.icon)}</span>
-                          <span>{cat.label}</span>
+                          <span>{t(`categories.${cat.id}`, { defaultValue: cat.label })}</span>
                         </button>
                       ))}
                     </div>
@@ -332,13 +334,13 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
                   {/* Recipient Name (Optional) */}
                   <div className="form-group">
                     <label className="form-label">
-                      To Whom? <span className="label-hint">(Optional — e.g. Maya, Dad, Younger Me, The Universe)</span>
+                      {t('composer.toWhom')} <span className="label-hint">{t('composer.toWhomHint')}</span>
                     </label>
                     <div className="input-with-icon">
                       <User size={16} className="input-icon" />
                       <input
                         type="text"
-                        placeholder="Enter name or keep empty for Anonymous..."
+                        placeholder={t('composer.namePlaceholder')}
                         value={name}
                         onChange={(e) => setName(e.target.value)}
                         maxLength={60}
@@ -351,14 +353,14 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
                   {/* Unspoken Message Textarea with Thanos Ash Burn Overlay */}
                   <div className="form-group">
                     <div className="label-with-count">
-                      <label className="form-label">Your Unspoken Words</label>
-                      <span className="char-count">{message.length}/600</span>
+                      <label className="form-label">{t('composer.yourWords')}</label>
+                      <span className="char-count">{formatNumber(message.length, i18n.language)}/{formatNumber(600, i18n.language)}</span>
                     </div>
                     
                     <div className="composer-textarea-container">
                       <textarea
                         ref={textareaRef}
-                        placeholder="What did you never get the courage to say? What do you carry in your chest?..."
+                        placeholder={t('composer.wordsPlaceholder')}
                         value={message}
                         onChange={(e) => {
                           setMessage(e.target.value);
@@ -379,13 +381,13 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
 
                     <div className="composer-ritual-hint">
                       <Flame size={13} className="text-amber-500" />
-                      <span>Don't want to post? You can ignite & let your words dissolve into ash forever.</span>
+                      <span>{t('composer.ritualHint')}</span>
                     </div>
                   </div>
 
                   {/* Emotion Theme Palette Swatches */}
                   <div className="form-group">
-                    <label className="form-label">Emotion Aura Palette</label>
+                    <label className="form-label">{t('composer.paletteLabel')}</label>
                     <div className="theme-swatch-list">
                       {THEME_PALETTES.map((palette) => (
                         <button
@@ -397,7 +399,7 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
                             backgroundColor: palette.color,
                             boxShadow: selectedThemeId === palette.id ? `0 0 12px ${palette.color}` : 'none'
                           }}
-                          title={palette.name}
+                          title={t(`themes.${palette.id}`, { defaultValue: palette.name })}
                           disabled={isBurningAsh}
                         >
                           {selectedThemeId === palette.id && <span className="swatch-check">✓</span>}
@@ -405,19 +407,19 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
                       ))}
                     </div>
                     <div className="active-theme-name">
-                      Selected Mood: <strong>{currentTheme.name}</strong>
+                      {t('composer.selectedMood')} <strong>{t(`themes.${currentTheme.id}`, { defaultValue: currentTheme.name })}</strong>
                     </div>
                   </div>
 
                   {/* Optional Image Upload */}
                   <div className="form-group">
                     <label className="form-label">
-                      Attach Memory Image <span className="label-hint">(Optional)</span>
+                      {t('composer.attachImage')} <span className="label-hint">({t('common.optional')})</span>
                     </label>
                     {!imagePreview ? (
                       <label className="image-upload-dropzone">
                         <ImageIcon size={22} />
-                        <span>Click to choose an image (PNG, JPG)</span>
+                        <span>{t('composer.chooseImage')}</span>
                         <input
                           type="file"
                           accept="image/*"
@@ -428,9 +430,9 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
                       </label>
                     ) : (
                       <div className="image-preview-wrapper">
-                        <img src={imagePreview} alt="Attached Preview" className="preview-thumb" />
+                        <img src={imagePreview} alt={t('composer.attachImage')} className="preview-thumb" />
                         <button type="button" onClick={removeImage} className="remove-image-btn" disabled={isBurningAsh}>
-                          <X size={14} /> Remove Image
+                          <X size={14} /> {t('composer.removeImage')}
                         </button>
                       </div>
                     )}
@@ -442,7 +444,7 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
                   <div className="composer-preview-column">
                     <div className="preview-column-header">
                       <Eye size={16} className="text-accent" />
-                      <span>Live Card Preview</span>
+                      <span>{t('composer.livePreview')}</span>
                     </div>
                     <div 
                       className="preview-card-wrap"
@@ -459,34 +461,34 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
                         <div className="echo-card-header">
                           <div className="header-left">
                             <span className="echo-category-badge">
-                              {CATEGORIES.find((c) => c.id === category)?.label || 'Echo'}
+                              {t(`categories.${category}`, { defaultValue: t('categories.defaultEcho') })}
                             </span>
                             <span className="echo-id-pill">#ECHO-PREVIEW</span>
                           </div>
-                          <span className="echo-timestamp">Just now</span>
+                          <span className="echo-timestamp">{t('time.justNow')}</span>
                         </div>
 
                         <div className="echo-recipient-row">
                           <User size={13} className="recipient-icon" />
                           <span className="echo-recipient-text">
-                            {name.trim() ? (name.trim().startsWith('To:') ? name.trim() : `To: ${name.trim()}`) : 'To: The Universe (Anonymous)'}
+                            {name.trim() ? (name.trim().startsWith('To:') ? name.trim() : t('composer.toPrefix', { name: name.trim() })) : t('composer.defaultRecipient')}
                           </span>
                         </div>
 
                         <div className="echo-card-body">
                           <p className="echo-message-text preview-text">
-                            {message || 'Your unspoken message will gently appear here as you type...'}
+                            {message || t('composer.previewPlaceholder')}
                           </p>
                         </div>
 
                         {imagePreview && (
                           <div className="echo-image-container">
-                            <img src={imagePreview} alt="Preview attachment" className="echo-attached-img" />
+                            <img src={imagePreview} alt={t('composer.livePreview')} className="echo-attached-img" />
                           </div>
                         )}
 
                         <div className="echo-card-footer">
-                          <span className="text-xs text-muted">Protected under anonymity</span>
+                          <span className="text-xs text-muted">{t('composer.protectedAnonymity')}</span>
                         </div>
                       </div>
                     </div>
@@ -506,12 +508,12 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
                 disabled={isBurningAsh}
               >
                 <Eye size={16} />
-                <span>{showLivePreview ? 'Hide Preview' : 'Show Preview'}</span>
+                <span>{showLivePreview ? t('composer.hidePreview') : t('composer.showPreview')}</span>
               </button>
 
               <div className="actions-right">
                 <button type="button" onClick={onClose} className="cancel-btn" disabled={isBurningAsh}>
-                  Discard
+                  {t('composer.discard')}
                 </button>
 
                 {/* Sacred Hearth Feature: Burn to Ash Instead of Posting */}
@@ -520,11 +522,11 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
                   onClick={handleBurnToAsh}
                   disabled={isSubmitting || isBurningAsh || !message.trim()}
                   className={`composer-burn-btn ${isBurningAsh ? 'is-burning' : ''}`}
-                  title="Burn this message to ash and dust without publishing it anywhere"
-                  aria-label="Burn to ash instead of posting"
+                  title={t('composer.ritualHint')}
+                  aria-label={t('composer.burnBtn')}
                 >
                   <Flame size={16} />
-                  <span>{isBurningAsh ? 'Disintegrating to Ash...' : 'Burn to Ash (Don\'t Post)'}</span>
+                  <span>{isBurningAsh ? t('composer.burning') : t('composer.burnBtn')}</span>
                 </button>
 
                 <button
@@ -532,10 +534,10 @@ export default function EchoComposer({ isOpen, onClose, onPublish, onToast }) {
                   onClick={handleSubmit}
                   disabled={isSubmitting || isBurningAsh}
                   className="publish-btn"
-                  aria-label="Release Echo"
+                  aria-label={t('composer.releaseBtn')}
                 >
                   <Send size={16} />
-                  <span>{isSubmitting ? 'Releasing...' : 'Release Echo'}</span>
+                  <span>{isSubmitting ? t('composer.releasing') : t('composer.releaseBtn')}</span>
                 </button>
               </div>
             </div>

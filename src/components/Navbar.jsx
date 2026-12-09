@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { 
   Flame, 
   Plus, 
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import SoulAvatar from './SoulAvatar';
 import { getCachedLocalProfile } from '../utils/api';
+import { formatNumber } from '../utils/formatters';
 
 function Navbar({
   onSelectCategory,
@@ -29,6 +31,7 @@ function Navbar({
   isInstallable = true,
   onOpenInstall
 }) {
+  const { t, i18n } = useTranslation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [cachedProfile, setCachedProfile] = useState(() => getCachedLocalProfile());
 
@@ -55,11 +58,11 @@ function Navbar({
             type="button"
             className="minimal-brand" 
             onClick={handleBrandClick}
-            title="Echoes Sanctuary — Return to Top"
-            aria-label="Echoes Home"
+            title={t('nav.homeTitle')}
+            aria-label={t('nav.homeAria')}
           >
             <span className="brand-dot-pulse" />
-            <span className="brand-text-single">Echoes</span>
+            <span className="brand-text-single">{t('brand.name')}</span>
           </button>
 
           {/* Right: Sanctuary Actions & Interactive Portals */}
@@ -69,8 +72,8 @@ function Navbar({
               type="button"
               onClick={onOpenZenCinema}
               className="minimal-icon-btn cinema-hover nav-desktop-only"
-              title="Enter Zen Cinema (Auto-Stream whispers)"
-              aria-label="Zen Cinema"
+              title={t('nav.zenCinemaTitle')}
+              aria-label={t('nav.zenCinema')}
             >
               <Tv size={17} />
             </button>
@@ -80,8 +83,8 @@ function Navbar({
               type="button"
               onClick={onOpenRitual}
               className="minimal-icon-btn flame-hover nav-desktop-only"
-              title="The Sacred Hearth (Burn a secret to ashes)"
-              aria-label="Burn a Regret"
+              title={t('nav.sacredHearthTitle')}
+              aria-label={t('nav.sacredHearth')}
             >
               <Flame size={17} className="text-amber-400" />
             </button>
@@ -91,8 +94,8 @@ function Navbar({
               type="button"
               onClick={onOpenMixer}
               className={`minimal-icon-btn audio-hover ${isAudioPlaying ? 'active-audio' : ''}`}
-              title={isAudioPlaying ? `Rain Active (${sessionDuration}) — Click to customize soundscape` : "Open Rain & Ambience Sanctuary"}
-              aria-label="Soundscape Lounge"
+              title={isAudioPlaying ? t('nav.soundscapeActiveTitle', { duration: sessionDuration }) : t('nav.soundscapeTitle')}
+              aria-label={t('nav.soundscapeTitle')}
             >
               <CloudRain size={17} className={isAudioPlaying ? "active-audio-icon text-sky-400" : ""} />
               {isAudioPlaying && <span className="audio-live-dot" />}
@@ -104,8 +107,8 @@ function Navbar({
                 type="button"
                 onClick={onOpenInstall}
                 className="minimal-icon-btn install-hover nav-desktop-only"
-                title="Install Echoes Sanctuary App"
-                aria-label="Install App"
+                title={t('nav.installAppTitle')}
+                aria-label={t('nav.installApp')}
               >
                 <Smartphone size={17} className="text-amber-400" />
               </button>
@@ -116,8 +119,8 @@ function Navbar({
               type="button"
               onClick={onOpenMyEcho}
               className="my-echo-nav-btn"
-              title={cachedProfile ? `My Echo — @${cachedProfile.username}` : 'My Echo — Your Personal Anonymous Sanctuary'}
-              aria-label="My Echo"
+              title={cachedProfile ? t('nav.myEchoUserTitle', { username: cachedProfile.username }) : t('nav.myEchoTitle')}
+              aria-label={t('nav.myEcho')}
             >
               {cachedProfile ? (
                 <SoulAvatar
@@ -131,10 +134,10 @@ function Navbar({
                   <User size={15} className="my-echo-nav-user-icon" />
                 </div>
               )}
-              <span className="my-echo-nav-text">My Echo</span>
+              <span className="my-echo-nav-text">{t('nav.myEcho')}</span>
               {unreadNotifs > 0 && (
-                <span className="my-echo-nav-badge" title={`${unreadNotifs} unread notifications`}>
-                  {unreadNotifs > 9 ? '9+' : unreadNotifs}
+                <span className="my-echo-nav-badge" title={t('nav.unreadBadge', { count: unreadNotifs })}>
+                  {unreadNotifs > 9 ? '9+' : formatNumber(unreadNotifs, i18n.language)}
                 </span>
               )}
             </button>
@@ -144,18 +147,18 @@ function Navbar({
               type="button"
               onClick={onOpenComposer}
               className="minimal-cta-btn"
-              title="Whisper an Unspoken Thought"
-              aria-label="Echo a thought"
+              title={t('nav.echoTitle')}
+              aria-label={t('nav.echoTitle')}
             >
               <Plus size={16} />
-              <span>Echo</span>
+              <span>{t('nav.echo')}</span>
             </button>
 
             {/* Mobile Hamburger Menu Toggle */}
             <button
               className="minimal-mobile-toggle"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              aria-label="Toggle Menu"
+              aria-label={t('nav.toggleMenu')}
             >
               {mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
             </button>
@@ -168,8 +171,8 @@ function Navbar({
             type="button"
             onClick={onOpenBeer}
             className={`header-beer-btn ${beerSadState ? 'sad-wobble' : ''}`}
-            title={beerSadState ? "Arya will drink water today... 💧" : "Buy me a beer? 🍺 (A little something for the curious ones)"}
-            aria-label="Buy me a beer"
+            title={beerSadState ? t('nav.beerSad') : t('nav.beerTip')}
+            aria-label={t('nav.beerTip')}
           >
             <span className="beer-emoji-icon">{beerSadState ? '💧' : '🍺'}</span>
           </button>
@@ -188,9 +191,9 @@ function Navbar({
               className="mobile-feature-row mobile-my-echo-row"
             >
               <User size={16} className="text-amber-400" />
-              <span>My Echo (Personal Space)</span>
+              <span>{t('nav.mobileMyEcho')}</span>
               {unreadNotifs > 0 && (
-                <span className="mobile-unread-pill">{unreadNotifs} new</span>
+                <span className="mobile-unread-pill">{t('nav.mobileNewCount', { count: unreadNotifs })}</span>
               )}
             </button>
 
@@ -202,7 +205,7 @@ function Navbar({
               className="mobile-feature-row"
             >
               <Tv size={16} className="text-sky-400" />
-              <span>Enter Zen Cinema (Auto-Stream)</span>
+              <span>{t('nav.mobileZen')}</span>
             </button>
 
             <button
@@ -213,7 +216,7 @@ function Navbar({
               className="mobile-feature-row"
             >
               <Flame size={16} className="text-rose-400" />
-              <span>The Sacred Hearth (Burn to Ash)</span>
+              <span>{t('nav.mobileHearth')}</span>
             </button>
 
             <button
@@ -224,7 +227,7 @@ function Navbar({
               className="mobile-feature-row"
             >
               <CloudRain size={16} className="text-cyan-400" />
-              <span>Rain & Soundscape Mixer {isAudioPlaying ? `(${sessionDuration})` : ''}</span>
+              <span>{t('nav.mobileMixer')} {isAudioPlaying ? `(${sessionDuration})` : ''}</span>
             </button>
           </div>
 
@@ -239,7 +242,7 @@ function Navbar({
                 className="mobile-drawer-link mobile-install-link"
               >
                 <Smartphone size={15} className="text-amber-400" />
-                <span>Install Echoes App</span>
+                <span>{t('nav.mobileInstall')}</span>
               </button>
             )}
 
@@ -253,7 +256,7 @@ function Navbar({
                 className="mobile-drawer-link mobile-beer-link"
               >
                 <span>🍺</span>
-                <span>Meet the Creator (Arya More)</span>
+                <span>{t('nav.mobileCreator')}</span>
               </button>
             )}
 
@@ -265,7 +268,7 @@ function Navbar({
               className="minimal-cta-btn mobile-full-cta"
             >
               <Plus size={16} />
-              <span>Echo an Unspoken Thought</span>
+              <span>{t('nav.mobileEchoCta')}</span>
             </button>
           </div>
         </div>

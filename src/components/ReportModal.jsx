@@ -1,16 +1,18 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { X, Flag, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { reportEchoInDb } from '../utils/api';
 
 const REPORT_REASONS = [
-  { id: 'inappropriate', label: 'Inappropriate or explicit content' },
-  { id: 'harassment', label: 'Harassment, hate speech, or bullying' },
-  { id: 'spam', label: 'Spam, advertising, or suspicious links' },
-  { id: 'self-harm', label: 'Self-harm or crisis concern' },
-  { id: 'other', label: 'Other sanctuary guideline violation' }
+  { id: 'inappropriate', key: 'inappropriate', label: 'Inappropriate or explicit content' },
+  { id: 'harassment', key: 'harassment', label: 'Harassment, hate speech, or bullying' },
+  { id: 'spam', key: 'spam', label: 'Spam, advertising, or suspicious links' },
+  { id: 'self-harm', key: 'selfHarm', label: 'Self-harm or crisis concern' },
+  { id: 'other', key: 'other', label: 'Other sanctuary guideline violation' }
 ];
 
 export default function ReportModal({ isOpen, echo, onClose, onToast, onReportSubmitted }) {
+  const { t } = useTranslation();
   const [selectedReason, setSelectedReason] = useState('inappropriate');
   const [details, setDetails] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -35,9 +37,9 @@ export default function ReportModal({ isOpen, echo, onClose, onToast, onReportSu
     if (onReportSubmitted) onReportSubmitted(echo.id);
 
     if (res.success) {
-      if (onToast) onToast('Thank you. This echo has been submitted for review and removed.');
+      if (onToast) onToast(t('report.receivedDesc'));
     } else {
-      if (onToast) onToast('Report recorded locally and echo removed from your feed.');
+      if (onToast) onToast(t('report.receivedDesc'));
     }
 
     setTimeout(() => {
@@ -60,14 +62,14 @@ export default function ReportModal({ isOpen, echo, onClose, onToast, onReportSu
           <div className="report-header-title-wrap">
             <Flag size={20} className="text-rose-400" />
             <h3 id="report-modal-title" className="report-title">
-              Report Echo <span className="report-target-id">#{echo.id}</span>
+              {t('report.echoTitle')} <span className="report-target-id">#{echo.id}</span>
             </h3>
           </div>
           <button 
             type="button" 
             onClick={onClose} 
             className="report-close-btn"
-            aria-label="Close"
+            aria-label={t('common.close')}
           >
             <X size={18} />
           </button>
@@ -76,8 +78,8 @@ export default function ReportModal({ isOpen, echo, onClose, onToast, onReportSu
         {submitted ? (
           <div className="report-success-state">
             <CheckCircle2 size={44} className="text-emerald-400" />
-            <h4>Report Received</h4>
-            <p>Thank you for keeping our sanctuary safe, kind, and compassionate.</p>
+            <h4>{t('report.receivedTitle')}</h4>
+            <p>{t('report.receivedDesc')}</p>
           </div>
         ) : (
           <form onSubmit={handleSubmit} noValidate className="report-form">
@@ -86,7 +88,7 @@ export default function ReportModal({ isOpen, echo, onClose, onToast, onReportSu
             </div>
 
             <p className="report-instruction">
-              Select the reason why this echo violates sanctuary principles:
+              {t('report.echoInstruction')}
             </p>
 
             <div className="report-reasons-list">
@@ -102,17 +104,17 @@ export default function ReportModal({ isOpen, echo, onClose, onToast, onReportSu
                     checked={selectedReason === r.id}
                     onChange={() => setSelectedReason(r.id)}
                   />
-                  <span>{r.label}</span>
+                  <span>{t(`report.reasons.${r.key}.label`, { defaultValue: r.label })}</span>
                 </label>
               ))}
             </div>
 
             <div className="report-details-group">
-              <label htmlFor="report-details">Additional context (optional):</label>
+              <label htmlFor="report-details">{t('report.detailsLabel')}</label>
               <textarea
                 id="report-details"
                 rows={3}
-                placeholder="Help us understand the issue..."
+                placeholder={t('report.detailsPlaceholder')}
                 value={details}
                 onChange={(e) => setDetails(e.target.value)}
                 maxLength={400}
@@ -125,17 +127,17 @@ export default function ReportModal({ isOpen, echo, onClose, onToast, onReportSu
                 onClick={onClose}
                 className="report-cancel-btn"
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button 
                 type="button" 
                 onClick={handleSubmit}
                 disabled={isSubmitting}
                 className="report-submit-btn"
-                aria-label="Submit Report"
+                aria-label={t('report.submit')}
               >
                 <AlertTriangle size={15} />
-                <span>{isSubmitting ? 'Submitting...' : 'Submit Report'}</span>
+                <span>{isSubmitting ? t('report.submitting') : t('report.submit')}</span>
               </button>
             </div>
           </form>

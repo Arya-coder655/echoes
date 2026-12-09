@@ -1,7 +1,9 @@
 import React, { useRef, useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { X, Copy, Check, Share2, Download, ExternalLink, Sparkles } from 'lucide-react';
 
 export default function CommentShareModal({ isOpen, onClose, comment, echo, onToast }) {
+  const { t } = useTranslation();
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -27,22 +29,22 @@ export default function CommentShareModal({ isOpen, onClose, comment, echo, onTo
     try {
       await navigator.clipboard.writeText(commentUrl);
       setCopiedLink(true);
-      onToast?.('Deep link to this reflection copied to clipboard.');
+      onToast?.(t('share.toastDeepLinkCopied'));
       setTimeout(() => setCopiedLink(false), 2200);
     } catch {
-      onToast?.('Failed to copy link.');
+      onToast?.(t('common.errorGeneric'));
     }
   };
 
   const handleCopyText = async () => {
-    const textToCopy = `"${comment.text}"\n— A Stranger on Echoes\n${commentUrl}`;
+    const textToCopy = `"${comment.text}"\n— ${t('common.stranger')} · ${t('brand.fullName')}\n${commentUrl}`;
     try {
       await navigator.clipboard.writeText(textToCopy);
       setCopiedText(true);
-      onToast?.('Reflection quote copied.');
+      onToast?.(t('share.toastQuoteTextCopied'));
       setTimeout(() => setCopiedText(false), 2200);
     } catch {
-      onToast?.('Failed to copy text.');
+      onToast?.(t('common.errorGeneric'));
     }
   };
 
@@ -205,7 +207,7 @@ export default function CommentShareModal({ isOpen, onClose, comment, echo, onTo
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    onToast?.('Reflection graphic downloaded.');
+    onToast?.(t('share.toastImageDownloaded'));
   };
 
   return (
@@ -215,9 +217,9 @@ export default function CommentShareModal({ isOpen, onClose, comment, echo, onTo
         <div className="comment-share-header">
           <div className="share-title-row">
             <Share2 size={20} className="text-amber-400" />
-            <h3 className="share-modal-title">Share this Reflection</h3>
+            <h3 className="share-modal-title">{t('share.commentTitle')}</h3>
           </div>
-          <button className="drawer-close-btn" onClick={onClose} aria-label="Close share dialog">
+          <button className="drawer-close-btn" onClick={onClose} aria-label={t('common.close')}>
             <X size={18} />
           </button>
         </div>
@@ -225,11 +227,11 @@ export default function CommentShareModal({ isOpen, onClose, comment, echo, onTo
         {/* Graphic Preview */}
         <div className="comment-graphic-preview-container">
           {graphicUrl ? (
-            <img src={graphicUrl} alt="Reflection Graphic Preview" className="comment-graphic-img" />
+            <img src={graphicUrl} alt={t('share.commentTitle')} className="comment-graphic-img" />
           ) : (
             <div className="comment-graphic-skeleton">
               <Sparkles className="animate-spin text-amber-400" size={28} />
-              <span>Crafting high-resolution graphic...</span>
+              <span>{t('share.generating')}</span>
             </div>
           )}
         </div>
@@ -243,30 +245,30 @@ export default function CommentShareModal({ isOpen, onClose, comment, echo, onTo
             disabled={!graphicUrl}
           >
             <Download size={18} />
-            <span>Download Graphic</span>
+            <span>{t('share.downloadCard')}</span>
           </button>
 
           <button type="button" className="share-action-tile" onClick={handleCopyLink}>
             {copiedLink ? <Check size={18} className="text-emerald-400" /> : <Copy size={18} />}
-            <span>{copiedLink ? 'Link Copied!' : 'Copy Deep Link'}</span>
+            <span>{copiedLink ? t('common.copied') : t('share.copyDeepLink')}</span>
           </button>
 
           <button type="button" className="share-action-tile" onClick={handleCopyText}>
             {copiedText ? <Check size={18} className="text-emerald-400" /> : <Share2 size={18} />}
-            <span>{copiedText ? 'Text Copied!' : 'Copy Quote Text'}</span>
+            <span>{copiedText ? t('common.copied') : t('share.copyQuoteText')}</span>
           </button>
 
           {typeof navigator !== 'undefined' && Boolean(navigator.share) && (
             <button type="button" className="share-action-tile" onClick={handleNativeShare}>
               <ExternalLink size={18} />
-              <span>Share to Apps</span>
+              <span>{t('share.nativeShare')}</span>
             </button>
           )}
         </div>
 
         <div className="share-deep-link-preview">
-          <span className="deep-link-label">Deep link:</span>
-          <code className="deep-link-text">{commentUrl}</code>
+          <span className="deep-link-label">{t('share.copyDeepLink')}:</span>
+          <code className="deep-link-text" dir="ltr">{commentUrl}</code>
         </div>
       </div>
     </div>

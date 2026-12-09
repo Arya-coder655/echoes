@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
+import { formatNumber, formatDateTime } from '../utils/formatters';
 import {
   ShieldAlert,
   ShieldCheck,
@@ -50,6 +52,7 @@ const SESSION_PIN_KEY = 'echoes_admin_pin';
 const LOCAL_ACTIVITY_LOGS_KEY = 'echoes_admin_activity_log_v1';
 
 export default function AdminDashboardModal({ isOpen, onClose, onToast, echoes = [], activeSouls = 0 }) {
+  const { t, i18n } = useTranslation();
   const [pin, setPin] = useState(() => sessionStorage.getItem(SESSION_PIN_KEY) || '');
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [pinInput, setPinInput] = useState('');
@@ -489,7 +492,7 @@ export default function AdminDashboardModal({ isOpen, onClose, onToast, echoes =
             <div>
               <div className="flex items-center gap-2">
                 <h3 id="admin-portal-title" className="admin-title">
-                  Sanctuary Guardian Portal
+                  {t('admin.title')}
                 </h3>
                 {isAuthenticated && (
                   <span className={`admin-status-indicator ${backendStatus === 'online' ? 'online' : 'standby'}`}>
@@ -499,7 +502,7 @@ export default function AdminDashboardModal({ isOpen, onClose, onToast, echoes =
                 )}
               </div>
               <p className="admin-subtitle">
-                Echo moderation, content oversight & sanctuary preservation
+                {t('admin.subtitle')}
               </p>
             </div>
           </div>
@@ -548,9 +551,9 @@ export default function AdminDashboardModal({ isOpen, onClose, onToast, echoes =
               <div className="admin-login-icon">
                 <Lock size={32} />
               </div>
-              <h4 className="admin-login-heading">Enter Guardian Secret Key</h4>
+              <h4 className="admin-login-heading">{t('admin.pinLabel')}</h4>
               <p className="admin-login-desc">
-                Protected space for Sanctuary Guardians. Please enter your secret PIN to access the moderation console.
+                {t('admin.subtitle')}
               </p>
 
               <form onSubmit={handleLogin} noValidate className="admin-login-form">
@@ -559,7 +562,7 @@ export default function AdminDashboardModal({ isOpen, onClose, onToast, echoes =
                     type="password"
                     value={pinInput}
                     onChange={(e) => setPinInput(e.target.value)}
-                    placeholder="Enter Guardian PIN..."
+                    placeholder={t('admin.pinLabel')}
                     className="admin-pin-input"
                     autoFocus
                   />
@@ -568,9 +571,9 @@ export default function AdminDashboardModal({ isOpen, onClose, onToast, echoes =
                     onClick={handleLogin}
                     className="admin-login-submit-btn"
                     disabled={loading || !pinInput.trim()}
-                    aria-label="Unlock Guardian Console"
+                    aria-label={t('admin.unlock')}
                   >
-                    {loading ? 'Verifying...' : 'Unlock'}
+                    {loading ? t('common.loading') : t('admin.unlock')}
                   </button>
                 </div>
 
@@ -659,9 +662,9 @@ export default function AdminDashboardModal({ isOpen, onClose, onToast, echoes =
                   onClick={() => { setActiveTab('queue'); setSearchQuery(''); }}
                 >
                   <ShieldAlert size={15} />
-                  <span>Moderation Queue</span>
+                  <span>{t('admin.echoReports')}</span>
                   {rawReportedList.length > 0 && (
-                    <span className="admin-tab-badge alert-badge">{rawReportedList.length}</span>
+                    <span className="admin-tab-badge alert-badge">{formatNumber(rawReportedList.length, i18n.language)}</span>
                   )}
                 </button>
                 <button
@@ -670,8 +673,8 @@ export default function AdminDashboardModal({ isOpen, onClose, onToast, echoes =
                   onClick={() => { setActiveTab('all'); setSearchQuery(''); }}
                 >
                   <Eye size={15} />
-                  <span>All Whispers</span>
-                  <span className="admin-tab-badge">{filteredWhispers.length}</span>
+                  <span>{t('categories.all')}</span>
+                  <span className="admin-tab-badge">{formatNumber(filteredWhispers.length, i18n.language)}</span>
                 </button>
                 <button
                   type="button"
@@ -679,8 +682,8 @@ export default function AdminDashboardModal({ isOpen, onClose, onToast, echoes =
                   onClick={() => { setActiveTab('comments'); setSearchQuery(''); }}
                 >
                   <MessageSquare size={15} />
-                  <span>Reflections</span>
-                  <span className="admin-tab-badge">{rawCommentsList.length}</span>
+                  <span>{t('admin.commentReports')}</span>
+                  <span className="admin-tab-badge">{formatNumber(rawCommentsList.length, i18n.language)}</span>
                 </button>
                 <button
                   type="button"
@@ -688,10 +691,10 @@ export default function AdminDashboardModal({ isOpen, onClose, onToast, echoes =
                   onClick={() => { setActiveTab('profile_reports'); setSearchQuery(''); }}
                 >
                   <Users size={15} />
-                  <span>Profile Reports</span>
+                  <span>{t('admin.profileReports')}</span>
                   {profileReports.filter((r) => r.status === 'pending').length > 0 && (
                     <span className="admin-tab-badge alert-badge">
-                      {profileReports.filter((r) => r.status === 'pending').length}
+                      {formatNumber(profileReports.filter((r) => r.status === 'pending').length, i18n.language)}
                     </span>
                   )}
                 </button>
@@ -701,10 +704,10 @@ export default function AdminDashboardModal({ isOpen, onClose, onToast, echoes =
                   onClick={() => { setActiveTab('moment_reports'); setSearchQuery(''); }}
                 >
                   <Sparkles size={15} />
-                  <span>Moment Reports</span>
+                  <span>{t('admin.momentReports')}</span>
                   {momentReports.filter((r) => r.status === 'pending').length > 0 && (
                     <span className="admin-tab-badge alert-badge">
-                      {momentReports.filter((r) => r.status === 'pending').length}
+                      {formatNumber(momentReports.filter((r) => r.status === 'pending').length, i18n.language)}
                     </span>
                   )}
                 </button>
@@ -896,10 +899,10 @@ export default function AdminDashboardModal({ isOpen, onClose, onToast, echoes =
                               onClick={() => handleRestoreEcho(echo.id)}
                               disabled={actionInProgress === echo.id}
                               className="admin-btn admin-btn-restore"
-                              title="Restore whisper back to the public sanctuary feed"
+                              title={t('admin.restore')}
                             >
                               <CheckCircle2 size={15} />
-                              <span>{actionInProgress === echo.id ? 'Restoring...' : 'Approve & Restore'}</span>
+                              <span>{actionInProgress === echo.id ? t('common.loading') : t('admin.restore')}</span>
                             </button>
 
                             {/* Action 2: Dismiss Reports */}
@@ -908,30 +911,30 @@ export default function AdminDashboardModal({ isOpen, onClose, onToast, echoes =
                               onClick={() => handleDismissReport(echo.id)}
                               disabled={actionInProgress === echo.id}
                               className="admin-btn admin-btn-dismiss"
-                              title="Dismiss report flags without altering whisper"
+                              title={t('admin.dismiss')}
                             >
                               <CheckCheck size={15} />
-                              <span>Dismiss Reports</span>
+                              <span>{t('admin.dismiss')}</span>
                             </button>
 
                             {/* Action 3: Permanently Delete */}
                             {confirmDeleteId === echo.id ? (
                               <div className="admin-confirm-group">
-                                <span className="admin-confirm-prompt">Erase permanently?</span>
+                                <span className="admin-confirm-prompt">{t('admin.deletePerm')}?</span>
                                 <button
                                   type="button"
                                   onClick={() => handleDeleteEcho(echo.id)}
                                   className="admin-btn admin-btn-confirm-delete"
                                   disabled={actionInProgress === echo.id}
                                 >
-                                  Yes, Erase
+                                  {t('common.confirm')}
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteId(null)}
                                   className="admin-btn admin-btn-cancel"
                                 >
-                                  Cancel
+                                  {t('common.cancel')}
                                 </button>
                               </div>
                             ) : (
@@ -940,10 +943,10 @@ export default function AdminDashboardModal({ isOpen, onClose, onToast, echoes =
                                 onClick={() => setConfirmDeleteId(echo.id)}
                                 disabled={actionInProgress === echo.id}
                                 className="admin-btn admin-btn-delete"
-                                title="Permanently delete whisper from database"
+                                title={t('admin.deletePerm')}
                               >
                                 <Trash2 size={15} />
-                                <span>Permanently Delete</span>
+                                <span>{t('admin.deletePerm')}</span>
                               </button>
                             )}
                           </div>
@@ -1134,26 +1137,26 @@ export default function AdminDashboardModal({ isOpen, onClose, onToast, echoes =
                               disabled={actionInProgress === c.id}
                             >
                               <Eye size={13} />
-                              <span>{c.isHidden ? 'Restore' : 'Hide'}</span>
+                              <span>{c.isHidden ? t('admin.restore') : t('admin.hide')}</span>
                             </button>
 
                             {confirmDeleteId === c.id ? (
                               <div className="admin-confirm-group">
-                                <span className="admin-confirm-prompt">Remove this reflection?</span>
+                                <span className="admin-confirm-prompt">{t('comments.deleteModalTitle')}</span>
                                 <button
                                   type="button"
                                   onClick={() => handleDeleteComment(c.id, c.echoId)}
                                   className="admin-btn admin-btn-confirm-delete"
                                   disabled={actionInProgress === c.id}
                                 >
-                                  Yes, Delete
+                                  {t('common.delete')}
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteId(null)}
                                   className="admin-btn admin-btn-cancel"
                                 >
-                                  Cancel
+                                  {t('common.cancel')}
                                 </button>
                               </div>
                             ) : (
@@ -1163,7 +1166,7 @@ export default function AdminDashboardModal({ isOpen, onClose, onToast, echoes =
                                 className="admin-btn admin-btn-delete mini"
                               >
                                 <Trash2 size={13} />
-                                <span>Delete Reflection</span>
+                                <span>{t('admin.deletePerm')}</span>
                               </button>
                             )}
                           </div>
@@ -1243,7 +1246,7 @@ export default function AdminDashboardModal({ isOpen, onClose, onToast, echoes =
                               }}
                             >
                               <CheckCheck size={14} />
-                              <span>Dismiss</span>
+                              <span>{t('admin.dismiss')}</span>
                             </button>
                             {rep.isSuspended ? (
                               <button
@@ -1261,7 +1264,7 @@ export default function AdminDashboardModal({ isOpen, onClose, onToast, echoes =
                                 }}
                               >
                                 <CheckCircle2 size={14} />
-                                <span>Restore Profile</span>
+                                <span>{t('admin.restore')}</span>
                               </button>
                             ) : (
                               <button
@@ -1279,7 +1282,7 @@ export default function AdminDashboardModal({ isOpen, onClose, onToast, echoes =
                                 }}
                               >
                                 <ShieldBan size={14} />
-                                <span>Suspend Profile</span>
+                                <span>{t('admin.suspend')}</span>
                               </button>
                             )}
                           </div>

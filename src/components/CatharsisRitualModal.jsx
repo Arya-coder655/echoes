@@ -1,8 +1,10 @@
 import React, { useState, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import { X, Flame, Sparkles, RefreshCw, Feather } from 'lucide-react';
 import ThanosAshBurn from './ThanosAshBurn';
 
 export default function CatharsisRitualModal({ isOpen, onClose, onToast }) {
+  const { t } = useTranslation();
   const [secretText, setSecretText] = useState('');
   const [isBurning, setIsBurning] = useState(false);
   const [hasBurned, setHasBurned] = useState(false);
@@ -12,9 +14,9 @@ export default function CatharsisRitualModal({ isOpen, onClose, onToast }) {
     setHasBurned(true);
     setSecretText('');
     if (typeof onToast === 'function') {
-      onToast('Your burden was consumed by fire and dissolved into stardust.');
+      onToast(t('composer.toastBurned'));
     }
-  }, [onToast]);
+  }, [onToast, t]);
 
   if (!isOpen) return null;
 
@@ -65,14 +67,14 @@ export default function CatharsisRitualModal({ isOpen, onClose, onToast }) {
                   <Flame size={20} className="text-accent" />
                 </div>
                 <div>
-                  <h3 className="ritual-title">The Sacred Hearth</h3>
-                  <span className="ritual-subtitle">Write, ignite, and release what you can no longer carry</span>
+                  <h3 className="ritual-title">{t('ritual.title')}</h3>
+                  <span className="ritual-subtitle">{t('ritual.subtitle')}</span>
                 </div>
               </div>
               <button 
                 className="ritual-close-btn" 
                 onClick={onClose} 
-                aria-label="Close ritual"
+                aria-label={t('common.close')}
                 disabled={isBurning}
               >
                 <X size={20} />
@@ -83,8 +85,7 @@ export default function CatharsisRitualModal({ isOpen, onClose, onToast }) {
             <div className="ritual-body">
               <form onSubmit={handleBurn} noValidate className="ritual-form">
                 <p className="ritual-prompt">
-                  Some words are not meant to be read by human eyes. Write your deepest guilt, 
-                  unspoken heartbreak, or painful secret below. Once burned, it will disintegrate into dust forever.
+                  {t('ritual.prompt')}
                 </p>
 
                 <div className="parchment-container">
@@ -92,7 +93,7 @@ export default function CatharsisRitualModal({ isOpen, onClose, onToast }) {
                     value={secretText}
                     onChange={(e) => setSecretText(e.target.value)}
                     onKeyDown={handleKeyDown}
-                    placeholder="Confess to the flames... (e.g. 'I still haven't forgiven myself for leaving without saying goodbye.') Press Enter to let go forever."
+                    placeholder={t('ritual.placeholder')}
                     className="parchment-textarea"
                     maxLength={500}
                     disabled={isBurning}
@@ -101,18 +102,18 @@ export default function CatharsisRitualModal({ isOpen, onClose, onToast }) {
 
                 <div className="ritual-footer-bar">
                   <span className="ritual-hint">
-                    <Feather size={14} /> Never saved to any database. Completely ephemeral.
+                    <Feather size={14} /> {t('ritual.ephemeralHint')}
                   </span>
                   <button
                     type="button"
                     onClick={handleBurn}
                     disabled={isBurning || !secretText.trim()}
                     className={`burn-ignite-btn ${isBurning ? 'is-burning' : ''}`}
-                    aria-label="Burn Letter"
-                    title="Burn Letter (Let Go Forever)"
+                    aria-label={t('ritual.burnBtn')}
+                    title={t('ritual.burnBtn')}
                   >
                     <Flame size={16} />
-                    <span>{isBurning ? 'Disintegrating to Ash...' : 'Burn Letter'}</span>
+                    <span>{isBurning ? t('ritual.burning') : t('ritual.burnBtn')}</span>
                   </button>
                 </div>
               </form>
@@ -123,18 +124,17 @@ export default function CatharsisRitualModal({ isOpen, onClose, onToast }) {
             <div className="ashes-icon-wrap">
               <Sparkles size={36} className="text-amber-400" />
             </div>
-            <h3 className="ashes-title">It Has Turned to Ash.</h3>
+            <h3 className="ashes-title">{t('ritual.ashesTitle')}</h3>
             <p className="ashes-description">
-              Your burden no longer exists in this world. The flames have released its weight into the universe.
-              Take a long, deep breath. You are permitted to forgive yourself and move forward.
+              {t('ritual.ashesDesc')}
             </p>
             <div className="ashes-actions">
               <button onClick={handleReset} className="burn-another-btn">
                 <RefreshCw size={15} />
-                <span>Release Another Burden</span>
+                <span>{t('ritual.anotherBtn')}</span>
               </button>
               <button onClick={onClose} className="peace-btn">
-                Walk in Peace
+                {t('ritual.walkPeace')}
               </button>
             </div>
           </div>

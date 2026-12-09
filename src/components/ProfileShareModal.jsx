@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   X,
   Copy,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import SoulAvatar, { getThemeObj, getMoodMeta } from './SoulAvatar';
 import { buildPublicProfileUrl } from '../utils/api';
+import { formatNumber } from '../utils/formatters';
 
 export default function ProfileShareModal({
   isOpen,
@@ -20,6 +22,7 @@ export default function ProfileShareModal({
   onPreviewPublic,
   onToast
 }) {
+  const { t, i18n } = useTranslation();
   const [copied, setCopied] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
 
@@ -34,7 +37,7 @@ export default function ProfileShareModal({
     if (!profileUrl) return;
     navigator.clipboard.writeText(profileUrl);
     setCopied(true);
-    onToast?.('Profile link copied to clipboard!');
+    onToast?.(t('profileShare.toastLinkCopied'));
     setTimeout(() => setCopied(false), 2200);
   };
 
@@ -153,24 +156,24 @@ export default function ProfileShareModal({
       a.download = `echoes-profile-${profile.username}.png`;
       a.href = canvas.toDataURL('image/png');
       a.click();
-      onToast?.('Profile card image downloaded!');
+      onToast?.(t('profileShare.toastCardDownloaded'));
     } catch (err) {
       console.error(err);
-      onToast?.('Could not generate profile image.');
+      onToast?.(t('common.errorGeneric'));
     } finally {
       setIsExporting(false);
     }
   };
 
   return (
-    <div className="myecho-submodal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label="Share Profile">
+    <div className="myecho-submodal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label={t('profileShare.title')}>
       <div className="myecho-submodal-panel profile-share-modal" onClick={(e) => e.stopPropagation()}>
         <div className="submodal-header">
           <div className="submodal-title-group">
             <Share2 size={18} className="text-accent" />
-            <h3>Share Soul Profile</h3>
+            <h3>{t('profileShare.title')}</h3>
           </div>
-          <button type="button" className="submodal-close-btn" onClick={onClose} aria-label="Close share modal">
+          <button type="button" className="submodal-close-btn" onClick={onClose} aria-label={t('common.close')}>
             <X size={18} />
           </button>
         </div>
@@ -179,11 +182,7 @@ export default function ProfileShareModal({
           {(!profile.isPublic || !profile.allowSharing) && (
             <div className="share-privacy-banner">
               <Lock size={15} />
-              <span>
-                {!profile.allowSharing
-                  ? 'Profile sharing is currently disabled in your privacy settings.'
-                  : 'Your profile is set to Private — visitors will see your name and avatar only.'}
-              </span>
+              <span>{t('profileShare.privacyBanner')}</span>
             </div>
           )}
 
@@ -197,7 +196,7 @@ export default function ProfileShareModal({
           >
             <div className="share-card-brand-top">
               <Sparkles size={13} />
-              <span>ECHOES OF THE HEART</span>
+              <span>{t('brand.fullName')}</span>
             </div>
 
             <div className="share-card-avatar-wrap">
@@ -217,24 +216,24 @@ export default function ProfileShareModal({
             )}
 
             <div className="share-card-stats-line">
-              <span><strong>{stats?.echoes || 0}</strong> Echoes</span>
+              <span><strong>{formatNumber(stats?.echoes || 0, i18n.language)}</strong> {t('myEcho.statEchoes')}</span>
               <span>&middot;</span>
-              <span><strong>{stats?.reflections || 0}</strong> Reflections</span>
+              <span><strong>{formatNumber(stats?.reflections || 0, i18n.language)}</strong> {t('myEcho.statReflections')}</span>
               <span>&middot;</span>
-              <span><strong>{stats?.connections || 0}</strong> Connections</span>
+              <span><strong>{formatNumber(stats?.connections || 0, i18n.language)}</strong> {t('myEcho.statConnections')}</span>
             </div>
 
             <div className="share-card-tagline">
-              &ldquo;Where Unspoken Words Finally Find Peace.&rdquo;
+              &ldquo;{t('brand.tagline')}&rdquo;
             </div>
           </div>
 
           {/* Copy Profile Link */}
           <div className="share-link-row">
-            <input type="text" readOnly value={profileUrl} aria-label="Public profile URL" />
+            <input type="text" readOnly value={profileUrl} aria-label={t('profileShare.copyLink')} dir="ltr" />
             <button type="button" onClick={handleCopy} className={copied ? 'copied' : ''}>
               {copied ? <Check size={15} /> : <Copy size={15} />}
-              <span>{copied ? 'Copied' : 'Copy Link'}</span>
+              <span>{copied ? t('common.copied') : t('profileShare.copyLink')}</span>
             </button>
           </div>
 
@@ -243,12 +242,12 @@ export default function ProfileShareModal({
             {hasNativeShare && (
               <button type="button" className="share-action-pill primary" onClick={handleNativeShare}>
                 <Share2 size={15} />
-                <span>Share</span>
+                <span>{t('profileShare.shareVia')}</span>
               </button>
             )}
             <button type="button" className="share-action-pill" onClick={handleDownloadCard} disabled={isExporting}>
               <Download size={15} />
-              <span>{isExporting ? 'Rendering...' : 'Save Card PNG'}</span>
+              <span>{isExporting ? t('profileShare.downloading') : t('profileShare.downloadCard')}</span>
             </button>
             {onPreviewPublic && (
               <button
@@ -260,7 +259,7 @@ export default function ProfileShareModal({
                 }}
               >
                 <ExternalLink size={15} />
-                <span>Preview Public View</span>
+                <span>{t('profileShare.previewPublic')}</span>
               </button>
             )}
           </div>

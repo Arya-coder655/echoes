@@ -1,4 +1,5 @@
 import React from 'react';
+import i18n from '../i18n';
 
 /**
  * Modern Minimal Pure Black Error Screen
@@ -67,14 +68,13 @@ export default class ErrorBoundary extends React.Component {
             {/* Clean White Typography */}
             <div className="error-badge">
               <span className="error-badge-dot" />
-              <span>Sanctuary Notice</span>
+              <span>{i18n.t('brand.shortSub')}</span>
             </div>
 
-            <h1 className="error-title">Something Whispered in the Dark</h1>
+            <h1 className="error-title">{i18n.t('common.errorGeneric')}</h1>
             
             <p className="error-description">
-              A momentary glitch occurred in the stream. Take a gentle breath—your unspoken 
-              thoughts and confessions remain entirely safe and anonymous.
+              {i18n.t('brand.tagline')}
             </p>
 
             {/* Smooth Modern Action Buttons */}
@@ -84,7 +84,7 @@ export default class ErrorBoundary extends React.Component {
                 onClick={this.handleReset}
                 className="error-primary-btn"
               >
-                <span>Restore Sanctuary</span>
+                <span>{i18n.t('common.retry')}</span>
               </button>
 
               <button 
@@ -92,7 +92,7 @@ export default class ErrorBoundary extends React.Component {
                 onClick={this.handleGoHome}
                 className="error-secondary-btn"
               >
-                <span>Return to Home</span>
+                <span>{i18n.t('nav.homeAria')}</span>
               </button>
             </div>
 

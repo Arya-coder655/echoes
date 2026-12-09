@@ -1,15 +1,16 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { X, Flag, ShieldAlert, CheckCircle2, Loader2 } from 'lucide-react';
 import { reportPublicProfileInDb, reportEchoMomentInDb } from '../utils/api';
 
 export const SAFETY_REPORT_REASONS = [
-  { id: 'Harassment or Bullying', label: 'Harassment or Bullying', desc: 'Targeted hostility, cruelty, or repeated unwanted pressure' },
-  { id: 'Inappropriate Content', label: 'Inappropriate Content', desc: 'Explicit, graphic, or deeply unsuitable material for this sanctuary' },
-  { id: 'Spam or Advertising', label: 'Spam or Advertising', desc: 'Promotions, repetitive links, or automated solicitations' },
-  { id: 'Impersonation', label: 'Impersonation', desc: 'Misleading identity or pretending to be another stranger' },
-  { id: 'Threatening or Harmful Content', label: 'Threatening or Harmful Content', desc: 'Violence, threats, or encouragement of self-harm' },
-  { id: 'Privacy Violation', label: 'Privacy Violation', desc: 'Doxxing, sharing private identifying information, or non-consensual details' },
-  { id: 'Other', label: 'Other', desc: 'Another concern you would like a Guardian to quietly review' }
+  { id: 'Harassment or Bullying', key: 'harassment', label: 'Harassment or Bullying', desc: 'Targeted hostility, cruelty, or repeated unwanted pressure' },
+  { id: 'Inappropriate Content', key: 'inappropriate', label: 'Inappropriate Content', desc: 'Explicit, graphic, or deeply unsuitable material for this sanctuary' },
+  { id: 'Spam or Advertising', key: 'spam', label: 'Spam or Advertising', desc: 'Promotions, repetitive links, or automated solicitations' },
+  { id: 'Impersonation', key: 'impersonation', label: 'Impersonation', desc: 'Misleading identity or pretending to be another stranger' },
+  { id: 'Threatening or Harmful Content', key: 'threatening', label: 'Threatening or Harmful Content', desc: 'Violence, threats, or encouragement of self-harm' },
+  { id: 'Privacy Violation', key: 'privacy', label: 'Privacy Violation', desc: 'Doxxing, sharing private identifying information, or non-consensual details' },
+  { id: 'Other', key: 'other', label: 'Other', desc: 'Another concern you would like a Guardian to quietly review' }
 ];
 
 export default function SafetyReportModal({
@@ -21,6 +22,7 @@ export default function SafetyReportModal({
   onSubmitted,
   onToast
 }) {
+  const { t } = useTranslation();
   const [selectedReason, setSelectedReason] = useState(SAFETY_REPORT_REASONS[0].id);
   const [details, setDetails] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -31,10 +33,10 @@ export default function SafetyReportModal({
 
   const titleText =
     targetType === 'moment'
-      ? 'Report Echo Moment'
+      ? t('report.momentTitle')
       : targetType === 'connection'
-      ? 'Report Connection'
-      : 'Report Public Profile';
+      ? t('report.connectionTitle')
+      : t('report.profileTitle');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -46,18 +48,17 @@ export default function SafetyReportModal({
       if (targetType === 'moment') {
         res = await reportEchoMomentInDb(targetId, selectedReason, details.trim());
       } else {
-        // Both 'profile' and 'connection' (partner handle) route safely to profile report review queue
         const cleanHandle = String(targetId).replace(/^@+/, '').trim();
         res = await reportPublicProfileInDb(cleanHandle, selectedReason, details.trim());
       }
 
       if (!res?.success) {
-        setError(res?.error || 'Could not submit report right now.');
+        setError(res?.error || t('common.errorGeneric'));
         return;
       }
 
       setDone(true);
-      onToast?.(res.message || 'Thank you. A Guardian will gently review this report.');
+      onToast?.(res.message || t('report.receivedDesc'));
       onSubmitted?.(res);
       setTimeout(() => {
         setDone(false);
@@ -65,7 +66,7 @@ export default function SafetyReportModal({
         onClose();
       }, 1100);
     } catch (err) {
-      setError(err.message || 'Could not submit report.');
+      setError(err.message || t('common.errorGeneric'));
     } finally {
       setSubmitting(false);
     }
@@ -86,7 +87,7 @@ export default function SafetyReportModal({
             <Flag size={18} style={{ color: '#FF704F' }} />
             <h3>{titleText}</h3>
           </div>
-          <button type="button" className="submodal-close-btn" onClick={onClose} aria-label="Close report dialog">
+          <button type="button" className="submodal-close-btn" onClick={onClose} aria-label={t('common.close')}>
             <X size={18} />
           </button>
         </div>
@@ -94,14 +95,14 @@ export default function SafetyReportModal({
         {done ? (
           <div className="safety-report-success">
             <CheckCircle2 size={38} style={{ color: '#34d399' }} />
-            <h4>Report Received Safely</h4>
-            <p>Your report stays completely anonymous. Guardians review every concern thoughtfully.</p>
+            <h4>{t('report.receivedTitle')}</h4>
+            <p>{t('report.receivedDesc')}</p>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="safety-report-form">
             <div className="submodal-scroll-body">
               <p className="safety-report-intro">
-                Reporting {targetLabel ? <strong>{targetLabel}</strong> : `this ${targetType}`}. Guardians never receive your private identity.
+                {titleText}{targetLabel ? <> · <strong>{targetLabel}</strong></> : ''}
               </p>
 
               <div className="safety-reason-list">
@@ -118,21 +119,21 @@ export default function SafetyReportModal({
                       onChange={() => setSelectedReason(item.id)}
                     />
                     <div>
-                      <span className="safety-reason-title">{item.label}</span>
-                      <span className="safety-reason-desc">{item.desc}</span>
+                      <span className="safety-reason-title">{t(`report.reasons.${item.key}.label`, { defaultValue: item.label })}</span>
+                      <span className="safety-reason-desc">{t(`report.reasons.${item.key}.desc`, { defaultValue: item.desc })}</span>
                     </div>
                   </label>
                 ))}
               </div>
 
               <label className="safety-details-label">
-                <span>Additional context (optional)</span>
+                <span>{t('report.detailsLabel')}</span>
                 <textarea
                   value={details}
                   onChange={(e) => setDetails(e.target.value)}
                   maxLength={500}
                   rows={3}
-                  placeholder="Share any context that helps a Guardian understand the concern..."
+                  placeholder={t('report.detailsPlaceholder')}
                 />
               </label>
 
@@ -146,11 +147,11 @@ export default function SafetyReportModal({
 
             <div className="submodal-footer">
               <button type="button" className="myecho-btn-ghost" onClick={onClose}>
-                Cancel
+                {t('common.cancel')}
               </button>
               <button type="submit" className="myecho-btn-danger-solid" disabled={submitting}>
                 {submitting ? <Loader2 size={15} className="spin" /> : <Flag size={15} />}
-                <span>{submitting ? 'Sending...' : 'Submit Report'}</span>
+                <span>{submitting ? t('report.submitting') : t('report.submit')}</span>
               </button>
             </div>
           </form>

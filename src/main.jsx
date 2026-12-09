@@ -4,8 +4,10 @@ import { registerSW } from 'virtual:pwa-register'
 import './index.css'
 import './styles/myEchoProfile.css'
 import './styles/profileEnhancements.css'
+import './styles/rtl.css'
 import App from './App.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
+import { initI18n } from './i18n'
 
 // Register Progressive Web App service worker
 registerSW({
@@ -18,10 +20,12 @@ registerSW({
   }
 });
 
-createRoot(document.getElementById('root')).render(
-  <StrictMode>
-    <ErrorBoundary>
-      <App />
-    </ErrorBoundary>
-  </StrictMode>,
-)
+initI18n().finally(() => {
+  createRoot(document.getElementById('root')).render(
+    <StrictMode>
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
+    </StrictMode>,
+  )
+})

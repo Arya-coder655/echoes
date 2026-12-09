@@ -703,7 +703,14 @@ export async function recoverAnonymousIdentity(recoveryKey) {
       }));
       localStorage.removeItem(STORAGE_KEY_PROFILE_CACHE);
       syncedIdentityKey = null;
-      return { success: true, identityId: data.identityId };
+      if (data.preferredLanguage && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('echoes:restore-language', { detail: data.preferredLanguage }));
+      }
+      return {
+        success: true,
+        identityId: data.identityId,
+        preferredLanguage: data.preferredLanguage || null
+      };
     }
     return { success: false, error: data.error || 'Failed to restore identity' };
   } catch (err) {
@@ -903,6 +910,7 @@ export async function fetchMyEchoProfile() {
 
 export async function updateMyEchoProfileInDb(updates) {
   try {
+    await syncAnonymousIdentityWithServer();
     const res = await fetch(`${API_BASE}/my-echo/profile`, {
       method: 'PATCH',
       headers: {

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   X,
   Heart,
@@ -17,25 +18,13 @@ import {
   Send
 } from 'lucide-react';
 import { CATEGORIES, THEME_PALETTES } from '../data/initialEchoes';
+import { formatRelativeTime, formatNumber } from '../utils/formatters';
 import {
   fetchCommentsForEcho,
   blockUserInDb,
   muteUserInDb,
   sendSoulConnectionRequestInDb
 } from '../utils/api';
-
-function formatDetailTime(timestamp) {
-  if (!timestamp) return '';
-  const sec = Math.floor((Date.now() - Number(timestamp)) / 1000);
-  if (sec < 60) return 'Just now';
-  const min = Math.floor(sec / 60);
-  if (min < 60) return `${min}m ago`;
-  const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr}h ago`;
-  const d = Math.floor(hr / 24);
-  if (d < 30) return `${d}d ago`;
-  return new Date(timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-}
 
 export default function EchoDetailModal({
   isOpen,
@@ -50,6 +39,7 @@ export default function EchoDetailModal({
   onSafetyUpdated,
   onToast
 }) {
+  const { t, i18n } = useTranslation();
   const [commentsPreview, setCommentsPreview] = useState([]);
   const [loadingComments, setLoadingComments] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -85,8 +75,8 @@ export default function EchoDetailModal({
 
   if (!isOpen || !echo) return null;
 
-  const theme = THEME_PALETTES.find((t) => t.id === echo.themeId) || THEME_PALETTES[0];
-  const category = CATEGORIES.find((c) => c.id === echo.category) || { label: echo.category || 'Sanctuary' };
+  const theme = THEME_PALETTES.find((th) => th.id === echo.themeId) || THEME_PALETTES[0];
+  const category = CATEGORIES.find((c) => c.id === echo.category) || { id: echo.category || 'defaultEcho', label: echo.category || 'Sanctuary' };
   const activeCommentsCount = commentsPreview.length || echo.commentsCount || echo.comments?.length || 0;
 
   const handleConfirmDelete = async () => {
@@ -102,7 +92,7 @@ export default function EchoDetailModal({
   };
 
   return (
-    <div className="myecho-submodal-backdrop echo-detail-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label="Echo Detail">
+    <div className="myecho-submodal-backdrop echo-detail-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label={t('categories.defaultEcho')}>
       <div
         className="echo-detail-window"
         style={{
@@ -116,16 +106,16 @@ export default function EchoDetailModal({
         <div className="echo-detail-header">
           <div className="echo-detail-badges">
             <span className="echo-detail-cat-pill" style={{ color: theme.color, borderColor: theme.border, background: theme.bg }}>
-              {category.label}
+              {t(`categories.${category.id}`, { defaultValue: category.label })}
             </span>
             <span className="echo-detail-date">
               <Clock size={12} />
-              <span>{formatDetailTime(echo.timestamp)}</span>
+              <span>{formatRelativeTime(echo.timestamp, i18n.language)}</span>
             </span>
             {echo.status === 'under_review' && (
               <span className="echo-detail-review-pill">
                 <AlertTriangle size={11} />
-                Under Review
+                {t('myEcho.underReview')}
               </span>
             )}
           </div>
@@ -137,7 +127,7 @@ export default function EchoDetailModal({
                   type="button"
                   className="submodal-close-btn"
                   onClick={() => setMenuOpen((o) => !o)}
-                  aria-label="Echo safety options"
+                  aria-label={t('card.more')}
                 >
                   <MoreHorizontal size={18} />
                 </button>
@@ -149,17 +139,17 @@ export default function EchoDetailModal({
                         setMenuOpen(false);
                         const res = await muteUserInDb('echo', echo.id);
                         if (res.success) {
-                          onToast?.('Author muted quietly from your Sanctuary.');
+                          onToast?.(t('card.toastMuted'));
                           onSafetyUpdated?.();
                           window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
                           onClose();
                         } else {
-                          onToast?.(res.error || 'Could not mute this author.');
+                          onToast?.(res.error || t('common.errorGeneric'));
                         }
                       }}
                     >
                       <VolumeX size={14} />
-                      <span>Mute Author</span>
+                      <span>{t('card.muteAuthor')}</span>
                     </button>
                     <button
                       type="button"
@@ -168,23 +158,23 @@ export default function EchoDetailModal({
                         setMenuOpen(false);
                         const res = await blockUserInDb('echo', echo.id);
                         if (res.success) {
-                          onToast?.('Soul blocked safely. Their content is hidden.');
+                          onToast?.(t('card.toastBlocked'));
                           onSafetyUpdated?.();
                           window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
                           onClose();
                         } else {
-                          onToast?.(res.error || 'Could not block this author.');
+                          onToast?.(res.error || t('common.errorGeneric'));
                         }
                       }}
                     >
                       <ShieldBan size={14} />
-                      <span>Block Author</span>
+                      <span>{t('card.blockAuthor')}</span>
                     </button>
                   </div>
                 )}
               </div>
             )}
-            <button type="button" className="submodal-close-btn" onClick={onClose} aria-label="Close Echo Detail">
+            <button type="button" className="submodal-close-btn" onClick={onClose} aria-label={t('common.close')}>
               <X size={18} />
             </button>
           </div>
@@ -192,13 +182,13 @@ export default function EchoDetailModal({
 
         {/* Scrollable Story + Reflections Area */}
         <div className="echo-detail-body">
-          <div className="echo-detail-recipient">{echo.name || 'To: The Universe (Anonymous)'}</div>
+          <div className="echo-detail-recipient">{echo.name || t('composer.defaultRecipient')}</div>
 
           <blockquote className="echo-detail-message">{echo.message}</blockquote>
 
           {echo.image && (
             <div className="echo-detail-image-wrap">
-              <img src={echo.image} alt="Memory attachment" />
+              <img src={echo.image} alt={t('composer.attachImage')} />
             </div>
           )}
 
@@ -206,22 +196,22 @@ export default function EchoDetailModal({
           <div className="echo-detail-stats-bar">
             <div className="detail-stat-chip">
               <Heart size={15} className="text-rose-400" />
-              <span><strong>{echo.likes || 0}</strong> Heartbeats</span>
+              <span><strong>{formatNumber(echo.likes || 0, i18n.language)}</strong> {t('myEcho.heartbeatsLabel')}</span>
             </div>
             <div className="detail-stat-chip">
               <MessageCircle size={15} className="text-sky-400" />
-              <span><strong>{activeCommentsCount}</strong> Reflections</span>
+              <span><strong>{formatNumber(activeCommentsCount, i18n.language)}</strong> {t('myEcho.statReflections')}</span>
             </div>
             <div className="detail-stat-chip">
               <Share2 size={15} className="text-amber-400" />
-              <span><strong>{echo.shares || 0}</strong> Shares</span>
+              <span><strong>{formatNumber(echo.shares || 0, i18n.language)}</strong> {t('myEcho.sharesLabel')}</span>
             </div>
           </div>
 
           {/* Reflections Preview */}
           <div className="echo-detail-reflections">
             <div className="detail-reflections-head">
-              <h4>Reflections ({activeCommentsCount})</h4>
+              <h4>{t('myEcho.statReflections')} ({formatNumber(activeCommentsCount, i18n.language)})</h4>
               <button
                 type="button"
                 className="detail-open-drawer-link"
@@ -230,29 +220,29 @@ export default function EchoDetailModal({
                   onOpenComments?.(echo);
                 }}
               >
-                Open Full Conversation
+                {t('myEcho.openFullConversation')}
               </button>
             </div>
 
             {loadingComments ? (
               <div className="detail-reflections-loading">
                 <Loader2 size={16} className="animate-spin" />
-                <span>Gathering stranger reflections...</span>
+                <span>{t('myEcho.gatheringReflections')}</span>
               </div>
             ) : commentsPreview.length === 0 ? (
               <p className="detail-reflections-empty">
-                No reflections left yet. Be the first stranger to leave warmth here.
+                {t('myEcho.noDetailReflections')}
               </p>
             ) : (
               <div className="detail-reflections-list">
                 {commentsPreview.slice(0, 5).map((c) => (
                   <div key={c.id || c.time} className="detail-reflection-row">
                     <div className="detail-reflection-meta">
-                      <span className="detail-reflection-author">Stranger</span>
+                      <span className="detail-reflection-author">{t('common.stranger')}</span>
                       <span>&middot;</span>
-                      <span>{formatDetailTime(c.time || c.timestamp)}</span>
+                      <span>{formatRelativeTime(c.time || c.timestamp, i18n.language)}</span>
                       {Number(c.reactionsCount || 0) > 0 && (
-                        <span className="detail-reflection-rx">❤️ {c.reactionsCount}</span>
+                        <span className="detail-reflection-rx">❤️ {formatNumber(c.reactionsCount, i18n.language)}</span>
                       )}
                     </div>
                     <p>{c.text}</p>
@@ -267,7 +257,7 @@ export default function EchoDetailModal({
                       onOpenComments?.(echo);
                     }}
                   >
-                    Read all {commentsPreview.length} reflections &rarr;
+                    {t('myEcho.readAllReflections', { count: commentsPreview.length })} &rarr;
                   </button>
                 )}
               </div>
@@ -278,14 +268,14 @@ export default function EchoDetailModal({
         {/* Sticky Footer Actions */}
         {connectOpen && !connectSent && (
           <div className="echo-connect-drawer">
-            <p>Send a gentle anonymous request to connect over this Echo.</p>
+            <p>{t('myEcho.connectOverEchoPrompt')}</p>
             <div className="echo-connect-input-row">
               <input
                 type="text"
                 maxLength={280}
                 value={connectIntro}
                 onChange={(e) => setConnectIntro(e.target.value)}
-                placeholder="Optional note: “Your words resonated deeply with me…”"
+                placeholder={t('card.notePlaceholder')}
               />
               <button
                 type="button"
@@ -298,10 +288,10 @@ export default function EchoDetailModal({
                     if (res.success) {
                       setConnectSent(true);
                       setConnectOpen(false);
-                      onToast?.('Soul Connection request sent anonymously.');
+                      onToast?.(t('card.toastConnectSent'));
                       window.dispatchEvent(new CustomEvent('echoes:connections-updated'));
                     } else {
-                      onToast?.(res.error || 'Could not send request.');
+                      onToast?.(res.error || t('common.errorGeneric'));
                     }
                   } finally {
                     setSendingConnect(false);
@@ -309,7 +299,7 @@ export default function EchoDetailModal({
                 }}
               >
                 {sendingConnect ? <Loader2 size={13} className="spin" /> : <Send size={13} />}
-                <span>Send Request</span>
+                <span>{t('card.sendRequest')}</span>
               </button>
             </div>
           </div>
@@ -326,7 +316,7 @@ export default function EchoDetailModal({
                 }}
               >
                 <ExternalLink size={14} />
-                <span>Open in Feed</span>
+                <span>{t('myEcho.openInFeed')}</span>
               </button>
             )}
             <button
@@ -338,7 +328,7 @@ export default function EchoDetailModal({
               }}
             >
               <MessageCircle size={14} />
-              <span>Reflect</span>
+              <span>{t('myEcho.reflect')}</span>
             </button>
             <button
               type="button"
@@ -346,7 +336,7 @@ export default function EchoDetailModal({
               onClick={() => onOpenShare?.(echo)}
             >
               <Share2 size={14} />
-              <span>Share</span>
+              <span>{t('common.share')}</span>
             </button>
             {mode !== 'owner' && !echo.isOwnEcho && (
               <button
@@ -364,12 +354,12 @@ export default function EchoDetailModal({
                 <HeartHandshake size={14} />
                 <span>
                   {connectSent || echo.connectionStatus === 'pending_sent'
-                    ? 'Request Sent'
+                    ? t('card.requestSent')
                     : echo.connectionStatus === 'connected'
-                    ? 'Connected'
+                    ? t('card.connected')
                     : echo.connectionStatus === 'unavailable' || echo.canConnect === false
-                    ? 'Unavailable'
-                    : 'Connect Through This Echo'}
+                    ? t('common.unavailable')
+                    : t('myEcho.connectThroughEcho')}
                 </span>
               </button>
             )}
@@ -386,7 +376,7 @@ export default function EchoDetailModal({
                 }}
               >
                 <Bookmark size={14} />
-                <span>Unsave</span>
+                <span>{t('myEcho.unsave')}</span>
               </button>
             )}
             {mode === 'owner' && onDeletePost && (
@@ -396,7 +386,7 @@ export default function EchoDetailModal({
                 onClick={() => setConfirmDelete(true)}
               >
                 <Trash2 size={14} />
-                <span>Delete</span>
+                <span>{t('common.delete')}</span>
               </button>
             )}
           </div>
@@ -406,14 +396,14 @@ export default function EchoDetailModal({
         {confirmDelete && (
           <div className="moment-delete-overlay" onClick={() => !isDeleting && setConfirmDelete(false)}>
             <div className="moment-delete-card" onClick={(e) => e.stopPropagation()}>
-              <h4>Erase this Echo forever?</h4>
-              <p>All heartbeats and reflections attached to it will dissolve permanently from the sanctuary.</p>
+              <h4>{t('myEcho.deleteEchoForeverTitle')}</h4>
+              <p>{t('myEcho.deleteEchoForeverDesc')}</p>
               <div className="moment-delete-actions">
                 <button type="button" className="submodal-btn-secondary compact" onClick={() => setConfirmDelete(false)} disabled={isDeleting}>
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button type="button" className="submodal-btn-danger compact" onClick={handleConfirmDelete} disabled={isDeleting}>
-                  {isDeleting ? 'Erasing...' : 'Erase Forever'}
+                  {isDeleting ? t('myEcho.erasing') : t('myEcho.eraseForever')}
                 </button>
               </div>
             </div>

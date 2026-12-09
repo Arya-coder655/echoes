@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { 
   X, 
   ChevronLeft, 
@@ -12,8 +13,10 @@ import {
 } from 'lucide-react';
 import { soundscape } from '../utils/audio';
 import { THEME_PALETTES } from '../data/initialEchoes';
+import { formatNumber } from '../utils/formatters';
 
 export default function ZenCinemaModal({ isOpen, echoes, onClose, onToast }) {
+  const { t, i18n } = useTranslation();
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isAutoPlaying, setIsAutoPlaying] = useState(true);
   const [candlesLit, setCandlesLit] = useState(() => {
@@ -199,7 +202,7 @@ export default function ZenCinemaModal({ isOpen, echoes, onClose, onToast }) {
       try {
         localStorage.setItem('zen_candles_lit', nextCount.toString());
       } catch (e) {}
-      if (onToast) onToast('You lit a candle for this soul 🕯️');
+      if (onToast) onToast(`${t('zen.candleLit')} 🕯️`);
     }
   };
 
@@ -241,7 +244,7 @@ export default function ZenCinemaModal({ isOpen, echoes, onClose, onToast }) {
       <div className="zen-top-bar">
         <div className="zen-cinema-brand">
           <span className="zen-dot" />
-          <span className="zen-title">Zen Cinema • Midnight Stream</span>
+          <span className="zen-title">{t('zen.modeLabel')} · {isAutoPlaying ? t('zen.playing') : t('zen.paused')}</span>
         </div>
 
         <div className="zen-top-actions">
@@ -249,8 +252,8 @@ export default function ZenCinemaModal({ isOpen, echoes, onClose, onToast }) {
             type="button"
             onClick={handleToggleSound}
             className={`zen-icon-btn ${isAudioActive ? 'active' : ''}`}
-            title={isAudioActive ? "Mute Rain Ambience" : "Play Rain Ambience"}
-            aria-label="Toggle Rain Ambience"
+            title={isAudioActive ? t('soundscape.pause') : t('soundscape.start')}
+            aria-label={t('soundscape.title')}
           >
             {isAudioActive ? <Volume2 size={18} /> : <VolumeX size={18} />}
           </button>
@@ -259,8 +262,8 @@ export default function ZenCinemaModal({ isOpen, echoes, onClose, onToast }) {
             type="button"
             onClick={() => setIsAutoPlaying((prev) => !prev)}
             className={`zen-icon-btn ${isAutoPlaying ? 'active' : ''}`}
-            title={isAutoPlaying ? "Pause Auto-drift" : "Resume Auto-drift"}
-            aria-label={isAutoPlaying ? "Pause Auto-drift" : "Resume Auto-drift"}
+            title={isAutoPlaying ? t('zen.paused') : t('zen.playing')}
+            aria-label={isAutoPlaying ? t('zen.paused') : t('zen.playing')}
           >
             {isAutoPlaying ? <Pause size={18} /> : <Play size={18} />}
           </button>
@@ -269,11 +272,11 @@ export default function ZenCinemaModal({ isOpen, echoes, onClose, onToast }) {
             type="button"
             onClick={onClose} 
             className="zen-close-btn" 
-            title="Exit Zen Cinema (or press Esc)"
-            aria-label="Exit Cinema"
+            title={t('common.close')}
+            aria-label={t('common.close')}
           >
             <X size={18} />
-            <span>Exit</span>
+            <span>{t('common.close')}</span>
           </button>
         </div>
       </div>
@@ -284,7 +287,7 @@ export default function ZenCinemaModal({ isOpen, echoes, onClose, onToast }) {
           type="button"
           className="zen-nav-btn prev" 
           onClick={handlePrev} 
-          aria-label="Previous echo"
+          aria-label={t('common.back')}
         >
           <ChevronLeft size={36} />
         </button>
@@ -298,10 +301,10 @@ export default function ZenCinemaModal({ isOpen, echoes, onClose, onToast }) {
                 borderColor: theme?.border || 'rgba(252, 41, 4, 0.35)' 
               }}
             >
-              {(currentEcho.category || 'Echo').toUpperCase()}
+              {t(`categories.${currentEcho.category}`, { defaultValue: currentEcho.category || t('categories.defaultEcho') })}
             </span>
             <span className="zen-index-counter">
-              {safeIndex + 1} of {echoes.length}
+              {formatNumber(safeIndex + 1, i18n.language)} / {formatNumber(echoes.length, i18n.language)}
             </span>
           </div>
 
@@ -318,7 +321,7 @@ export default function ZenCinemaModal({ isOpen, echoes, onClose, onToast }) {
 
           {currentEcho.image && (
             <div className="zen-image-preview">
-              <img src={currentEcho.image} alt="Echo attachment" />
+              <img src={currentEcho.image} alt={t('categories.defaultEcho')} />
             </div>
           )}
 
@@ -327,11 +330,11 @@ export default function ZenCinemaModal({ isOpen, echoes, onClose, onToast }) {
               type="button"
               onClick={handleLightCandle} 
               className={`zen-candle-btn ${userLitCandle ? 'lit' : ''}`}
-              title="Light a vigil candle for this soul"
+              title={t('zen.lightCandle')}
             >
               <Flame size={18} className="flame-flicker-icon" />
-              <span>{userLitCandle ? 'Candle Burning' : 'Light a Candle for this Soul'}</span>
-              <span className="candle-count-badge">{candlesLit}</span>
+              <span>{userLitCandle ? t('zen.candleLit') : t('zen.lightCandle')}</span>
+              <span className="candle-count-badge">{formatNumber(candlesLit, i18n.language)}</span>
             </button>
           </div>
         </div>
@@ -340,7 +343,7 @@ export default function ZenCinemaModal({ isOpen, echoes, onClose, onToast }) {
           type="button"
           className="zen-nav-btn next" 
           onClick={handleNext} 
-          aria-label="Next echo"
+          aria-label={t('hero.nextQuote')}
         >
           <ChevronRight size={36} />
         </button>
@@ -349,7 +352,7 @@ export default function ZenCinemaModal({ isOpen, echoes, onClose, onToast }) {
       {/* Bottom Floating Timeline */}
       <div className="zen-bottom-bar">
         <span className="zen-hint">
-          {isAutoPlaying ? "Auto-drifting every 14 seconds with real rain... relax and immerse (Press Esc to exit)." : "Paused. Use arrows or swipe to browse (Press Esc to exit)."}
+          {t('zen.candlesGlow', { formattedCount: formatNumber(candlesLit, i18n.language) })}
         </span>
       </div>
     </div>

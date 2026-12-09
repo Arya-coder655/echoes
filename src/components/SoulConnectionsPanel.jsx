@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   HeartHandshake,
   Send,
@@ -21,6 +22,7 @@ import {
 import SoulAvatar, { getMoodMeta } from './SoulAvatar';
 import { SoulListSkeleton } from './SoulSkeletons';
 import SafetyReportModal from './SafetyReportModal';
+import { formatRelativeTime, formatDateShort, formatNumber } from '../utils/formatters';
 import {
   fetchSoulConnectionsInDb,
   respondToConnectionRequestInDb,
@@ -34,28 +36,6 @@ import {
 
 const QUICK_EMOJIS = ['🤍', '🫂', '✨', '🌙', '🙏', '❤️', '🌿', '🕊️'];
 
-function formatRelativeTime(ts) {
-  if (!ts) return '';
-  const sec = Math.max(1, Math.floor((Date.now() - Number(ts)) / 1000));
-  if (sec < 60) return 'Just now';
-  const min = Math.floor(sec / 60);
-  if (min < 60) return `${min}m ago`;
-  const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr}h ago`;
-  const d = Math.floor(hr / 24);
-  if (d < 30) return `${d}d ago`;
-  return new Date(Number(ts)).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-}
-
-function formatConnectionDate(ts) {
-  if (!ts) return '';
-  return new Date(Number(ts)).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric'
-  });
-}
-
 export default function SoulConnectionsPanel({
   initialConnectionToken = null,
   onToast,
@@ -63,6 +43,7 @@ export default function SoulConnectionsPanel({
   onOpenPublicProfile,
   onDiscoverEchoes
 }) {
+  const { t, i18n } = useTranslation();
   // Explicit state machine: 'initial' | 'loading' | 'success' | 'empty' | 'error'
   const [status, setStatus] = useState('initial');
   const [errorMessage, setErrorMessage] = useState('');
@@ -229,7 +210,7 @@ export default function SoulConnectionsPanel({
         onToastRef.current?.(res.error || 'Could not update request.');
         return;
       }
-      onToastRef.current?.(decision === 'accept' ? 'Soul Connection accepted.' : 'Connection request declined.');
+      onToastRef.current?.(decision === 'accept' ? t('connections.toastAccepted') : t('connections.toastDeclined'));
       window.dispatchEvent(new CustomEvent('echoes:connections-updated'));
       await loadConnections({ silent: true });
       if (decision === 'accept' && res.connectionToken) {
@@ -276,13 +257,13 @@ export default function SoulConnectionsPanel({
     if (!selectedToken) return;
     const res = await disconnectSoulConnectionInDb(selectedToken);
     if (res.success) {
-      onToastRef.current?.('Soul Connection gently ended.');
+      onToastRef.current?.(t('connections.toastDisconnected'));
       setSelectedToken(null);
       setConfirmDisconnect(false);
       window.dispatchEvent(new CustomEvent('echoes:connections-updated'));
       await loadConnections();
     } else {
-      onToastRef.current?.(res.error || 'Could not disconnect.');
+      onToastRef.current?.(res.error || t('common.errorGeneric'));
     }
   };
 
@@ -291,19 +272,19 @@ export default function SoulConnectionsPanel({
     if (kind === 'block') {
       const res = await blockUserInDb('connection', selectedToken);
       if (res.success) {
-        onToastRef.current?.('Soul blocked safely. This connection has been closed.');
+        onToastRef.current?.(t('card.toastBlocked'));
         setSelectedToken(null);
         window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
         await loadConnections();
       } else {
-        onToastRef.current?.(res.error || 'Could not block.');
+        onToastRef.current?.(res.error || t('common.errorGeneric'));
       }
     } else if (kind === 'mute') {
       const res = await muteUserInDb('connection', selectedToken);
       if (res.success) {
-        onToastRef.current?.('Soul muted from your feed and notifications.');
+        onToastRef.current?.(t('card.toastMuted'));
       } else {
-        onToastRef.current?.(res.error || 'Could not mute.');
+        onToastRef.current?.(res.error || t('common.errorGeneric'));
       }
     }
   };
@@ -322,7 +303,7 @@ export default function SoulConnectionsPanel({
               type="button"
               className="myecho-topbar-icon-btn"
               onClick={() => setSelectedToken(null)}
-              aria-label="Back to Soul Connections"
+              aria-label={t('connections.backToList')}
             >
               <ArrowLeft size={16} />
             </button>
@@ -340,8 +321,8 @@ export default function SoulConnectionsPanel({
                   size="sm"
                 />
                 <div className="soul-chat-partner-meta">
-                  <strong>{partner.displayName || 'Stranger'}</strong>
-                  <span>{partner.username ? `@${partner.username} · ` : ''}{moodMeta.emoji} {moodMeta.label}</span>
+                  <strong>{partner.displayName || t('common.stranger')}</strong>
+                  <span>{partner.username ? `@${partner.username} · ` : ''}{moodMeta.emoji} {t(`moods.${moodMeta.label}.name`, { defaultValue: moodMeta.label })}</span>
                 </div>
               </div>
             )}
@@ -352,7 +333,7 @@ export default function SoulConnectionsPanel({
               type="button"
               className="soul-chat-action-pill"
               onClick={() => handleSafetyAction('mute')}
-              title="Mute notifications and posts from this soul"
+              title={t('publicProfile.muteSoul')}
             >
               <VolumeX size={14} />
             </button>
@@ -360,7 +341,7 @@ export default function SoulConnectionsPanel({
               type="button"
               className="soul-chat-action-pill danger"
               onClick={() => handleSafetyAction('block')}
-              title="Block this soul"
+              title={t('publicProfile.blockSoul')}
             >
               <ShieldBan size={14} />
             </button>
@@ -375,7 +356,7 @@ export default function SoulConnectionsPanel({
                     label: `@${partner.username}`
                   })
                 }
-                title="Report connection"
+                title={t('publicProfile.reportProfile')}
               >
                 <Flag size={14} />
               </button>
@@ -384,7 +365,7 @@ export default function SoulConnectionsPanel({
               type="button"
               className="soul-chat-action-pill"
               onClick={() => setConfirmDisconnect((v) => !v)}
-              title="Disconnect"
+              title={t('connections.disconnectBtn')}
             >
               <UserMinus size={14} />
             </button>
@@ -393,13 +374,13 @@ export default function SoulConnectionsPanel({
 
         {confirmDisconnect && (
           <div className="soul-chat-confirm-bar">
-            <span>End this Soul Connection? Both histories will close quietly.</span>
+            <span>{t('connections.disconnectTitle')}</span>
             <div>
               <button type="button" className="myecho-btn-ghost" onClick={() => setConfirmDisconnect(false)}>
-                Keep
+                {t('common.keep')}
               </button>
               <button type="button" className="myecho-btn-danger-solid" onClick={handleDisconnect}>
-                Disconnect
+                {t('connections.disconnectBtn')}
               </button>
             </div>
           </div>
@@ -411,23 +392,23 @@ export default function SoulConnectionsPanel({
           ) : chatStatus === 'error' ? (
             <div className="soul-conn-error-state">
               <AlertTriangle size={26} style={{ color: '#FF704F' }} />
-              <h4>Conversation unavailable</h4>
+              <h4>{t('connections.chatErrorTitle')}</h4>
               <p>{chatError}</p>
               <div className="soul-conn-error-actions">
                 <button type="button" className="myecho-btn-primary compact" onClick={() => loadMessages(selectedToken)}>
                   <RefreshCw size={14} />
-                  <span>Retry</span>
+                  <span>{t('common.retry')}</span>
                 </button>
                 <button type="button" className="myecho-btn-ghost compact" onClick={() => setSelectedToken(null)}>
-                  Back to Connections
+                  {t('connections.backToList')}
                 </button>
               </div>
             </div>
           ) : (chatData?.messages || []).length === 0 ? (
             <div className="soul-chat-empty">
               <MessageCircleHeart size={32} style={{ color: '#FF704F' }} />
-              <p>A quiet space for two strangers who felt the same Echo.</p>
-              <span>Say something gentle to begin.</span>
+              <p>{t('connections.chatEmptyTitle')}</p>
+              <span>{t('connections.chatEmptySub')}</span>
             </div>
           ) : (
             (chatData?.messages || []).map((msg) => (
@@ -435,14 +416,14 @@ export default function SoulConnectionsPanel({
                 <div className={`soul-msg-bubble ${msg.isOwn ? 'own' : 'partner'}`}>
                   <p>{msg.text}</p>
                   <div className="soul-msg-meta">
-                    <span>{formatRelativeTime(msg.createdAt)}</span>
+                    <span>{formatRelativeTime(msg.createdAt, i18n.language)}</span>
                     {msg.isOwn && (
                       <button
                         type="button"
                         className="soul-msg-delete-btn"
                         onClick={() => handleDeleteMsg(msg.id)}
-                        title="Delete your message"
-                        aria-label="Delete message"
+                        title={t('common.delete')}
+                        aria-label={t('common.delete')}
                       >
                         <Trash2 size={11} />
                       </button>
@@ -473,11 +454,11 @@ export default function SoulConnectionsPanel({
               value={messageInput}
               onChange={(e) => setMessageInput(e.target.value)}
               maxLength={1000}
-              placeholder="Write something supportive and kind..."
+              placeholder={t('connections.messagePlaceholder')}
             />
             <button type="submit" className="myecho-btn-primary" disabled={!messageInput.trim() || sendingMessage || chatStatus === 'error'}>
               {sendingMessage ? <Loader2 size={15} className="spin" /> : <Send size={15} />}
-              <span>Send</span>
+              <span>{t('common.submit')}</span>
             </button>
           </div>
         </form>
@@ -506,11 +487,11 @@ export default function SoulConnectionsPanel({
         <div className="myecho-empty-icon">
           <AlertTriangle size={26} style={{ color: '#FF704F' }} />
         </div>
-        <h4>Could not load Soul Connections</h4>
-        <p>{errorMessage || 'A momentary sanctuary connection issue occurred.'}</p>
+        <h4>{t('connections.errorTitle')}</h4>
+        <p>{errorMessage || t('connections.errorFallback')}</p>
         <button type="button" className="myecho-btn-primary" onClick={() => loadConnections()}>
           <RefreshCw size={15} />
-          <span>Retry</span>
+          <span>{t('common.retry')}</span>
         </button>
       </div>
     );
@@ -523,15 +504,15 @@ export default function SoulConnectionsPanel({
         <div className="myecho-empty-icon">
           <HeartHandshake size={28} />
         </div>
-        <h4>No Soul Connections Yet</h4>
-        <p>Sometimes a single shared feeling becomes the beginning of a meaningful connection.</p>
+        <h4>{t('connections.emptyAllTitle')}</h4>
+        <p>{t('connections.emptyAllDesc')}</p>
         <button
           type="button"
           className="myecho-btn-primary"
           onClick={() => onDiscoverEchoes?.()}
         >
           <Compass size={15} />
-          <span>Discover Echoes</span>
+          <span>{t('connections.discoverEchoes')}</span>
         </button>
       </div>
     );
@@ -545,7 +526,7 @@ export default function SoulConnectionsPanel({
         <div className="soul-conn-section">
           <h4 className="soul-conn-section-title">
             <Sparkles size={15} style={{ color: '#FF704F' }} />
-            <span>Incoming Soul Requests ({incomingRequests.length})</span>
+            <span>{t('connections.incomingTitle', { count: formatNumber(incomingRequests.length, i18n.language) })}</span>
           </h4>
           <div className="soul-conn-list">
             {incomingRequests.map((req) => {
@@ -564,14 +545,14 @@ export default function SoulConnectionsPanel({
                     />
                     <div>
                       <div className="soul-conn-name">
-                        <strong>{actor?.displayName || 'Stranger'}</strong>
+                        <strong>{actor?.displayName || t('common.stranger')}</strong>
                         {actor?.username && <span>@{actor.username}</span>}
                       </div>
                       {echoContext && (
-                        <p className="soul-conn-origin">Connected via: “{echoContext}”</p>
+                        <p className="soul-conn-origin">{t('connections.connectedVia', { text: echoContext })}</p>
                       )}
                       {req.introMessage && <p className="soul-conn-intro">“{req.introMessage}”</p>}
-                      <span className="soul-conn-time">{formatRelativeTime(req.createdAt)}</span>
+                      <span className="soul-conn-time">{formatRelativeTime(req.createdAt, i18n.language)}</span>
                     </div>
                   </div>
                   <div className="soul-conn-req-actions">
@@ -582,7 +563,7 @@ export default function SoulConnectionsPanel({
                       onClick={() => handleRespond(reqKey, 'accept')}
                     >
                       {busy ? <Loader2 size={14} className="spin" /> : <Check size={14} />}
-                      <span>Accept</span>
+                      <span>{t('card.accept')}</span>
                     </button>
                     <button
                       type="button"
@@ -591,7 +572,7 @@ export default function SoulConnectionsPanel({
                       onClick={() => handleRespond(reqKey, 'decline')}
                     >
                       <X size={14} />
-                      <span>Decline</span>
+                      <span>{t('card.decline')}</span>
                     </button>
                   </div>
                 </div>
@@ -605,13 +586,13 @@ export default function SoulConnectionsPanel({
       <div className="soul-conn-section">
         <h4 className="soul-conn-section-title">
           <HeartHandshake size={16} style={{ color: '#FF704F' }} />
-          <span>My Soul Connections ({activeConnections.length})</span>
+          <span>{t('connections.myConnectionsTitle', { count: formatNumber(activeConnections.length, i18n.language) })}</span>
         </h4>
 
         {activeConnections.length === 0 ? (
           <div className="myecho-empty-panel soul-conn-empty-state compact">
-            <h4>No accepted Soul Connections yet</h4>
-            <p>Once you accept a request—or another stranger accepts yours—your private space opens here.</p>
+            <h4>{t('connections.emptyAcceptedTitle')}</h4>
+            <p>{t('connections.emptyAcceptedDesc')}</p>
           </div>
         ) : (
           <div className="soul-conn-list">
@@ -621,9 +602,9 @@ export default function SoulConnectionsPanel({
                 conn.lastMessage?.text ||
                 conn.lastMessagePreview ||
                 (conn.originEchoSnippet || conn.originEchoTitle
-                  ? `Bonded via “${conn.originEchoSnippet || conn.originEchoTitle}”`
-                  : 'Tap to share a supportive word');
-              const connectedDate = formatConnectionDate(conn.createdAt);
+                  ? t('connections.bondedVia', { text: conn.originEchoSnippet || conn.originEchoTitle })
+                  : t('connections.tapToShare'));
+              const connectedDate = conn.createdAt ? formatDateShort(conn.createdAt, i18n.language) : '';
 
               return (
                 <button
@@ -641,7 +622,7 @@ export default function SoulConnectionsPanel({
                     />
                     <div className="soul-conn-meta">
                       <div className="soul-conn-name">
-                        <strong>{conn.partner?.displayName || 'Stranger'}</strong>
+                        <strong>{conn.partner?.displayName || t('common.stranger')}</strong>
                         <span>
                           {conn.partner?.username ? `@${conn.partner.username} · ` : ''}
                           {mood.emoji}
@@ -649,15 +630,15 @@ export default function SoulConnectionsPanel({
                       </div>
                       <p className="soul-conn-preview">{previewText}</p>
                       {connectedDate && (
-                        <span className="soul-conn-date">Connected {connectedDate}</span>
+                        <span className="soul-conn-date">{t('connections.connectedDate', { date: connectedDate })}</span>
                       )}
                     </div>
                   </div>
                   <div className="soul-conn-right">
                     <span className="soul-conn-time">
-                      {formatRelativeTime(conn.lastMessage?.createdAt || conn.updatedAt || conn.createdAt)}
+                      {formatRelativeTime(conn.lastMessage?.createdAt || conn.updatedAt || conn.createdAt, i18n.language)}
                     </span>
-                    <span className="soul-conn-open-pill">Open Conversation</span>
+                    <span className="soul-conn-open-pill">{t('connections.openConversation')}</span>
                   </div>
                 </button>
               );
@@ -671,7 +652,7 @@ export default function SoulConnectionsPanel({
         <div className="soul-conn-section">
           <h4 className="soul-conn-section-title muted">
             <Clock size={14} />
-            <span>Awaiting Response ({outgoingRequests.length})</span>
+            <span>{t('connections.outgoingTitle', { count: formatNumber(outgoingRequests.length, i18n.language) })}</span>
           </h4>
           <div className="soul-conn-list">
             {outgoingRequests.map((req) => {
@@ -689,13 +670,13 @@ export default function SoulConnectionsPanel({
                     />
                     <div>
                       <div className="soul-conn-name">
-                        <strong>{target?.displayName || 'Stranger'}</strong>
+                        <strong>{target?.displayName || t('common.stranger')}</strong>
                         {target?.username && <span>@{target.username}</span>}
                       </div>
-                      {echoContext && <p className="soul-conn-origin">From: “{echoContext}”</p>}
+                      {echoContext && <p className="soul-conn-origin">{t('connections.connectedVia', { text: echoContext })}</p>}
                     </div>
                   </div>
-                  <span className="soul-conn-pending-tag">Pending</span>
+                  <span className="soul-conn-pending-tag">{t('connections.pendingBadge')}</span>
                 </div>
               );
             })}

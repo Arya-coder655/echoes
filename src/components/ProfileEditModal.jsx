@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   X,
   Check,
@@ -16,6 +17,7 @@ import SoulAvatar, {
   AVATAR_ACCENTS,
   PROFILE_MOODS
 } from './SoulAvatar';
+import { formatNumber } from '../utils/formatters';
 import {
   updateMyEchoProfileInDb,
   checkUsernameAvailabilityInDb
@@ -28,6 +30,7 @@ export default function ProfileEditModal({
   onProfileSaved,
   onToast
 }) {
+  const { t, i18n } = useTranslation();
   const [displayName, setDisplayName] = useState(profile?.displayName || 'Midnight Soul');
   const [username, setUsername] = useState(profile?.username || '');
   const [bio, setBio] = useState(profile?.bio || '');
@@ -72,18 +75,18 @@ export default function ProfileEditModal({
       return;
     }
 
-    setUsernameStatus({ state: 'checking', msg: 'Checking availability...' });
-    const t = setTimeout(async () => {
+    setUsernameStatus({ state: 'checking', msg: t('profileEdit.checking') });
+    const timer = setTimeout(async () => {
       const res = await checkUsernameAvailabilityInDb(clean);
       if (res.valid && res.available) {
-        setUsernameStatus({ state: 'available', msg: `@${clean} is yours if you claim it` });
+        setUsernameStatus({ state: 'available', msg: t('profileEdit.available', { handle: clean }) });
       } else {
-        setUsernameStatus({ state: 'unavailable', msg: res.error || 'Unavailable' });
+        setUsernameStatus({ state: 'unavailable', msg: res.error || t('common.unavailable') });
       }
     }, 380);
 
-    return () => clearTimeout(t);
-  }, [username, isOpen, profile?.username]);
+    return () => clearTimeout(timer);
+  }, [username, isOpen, profile?.username, t]);
 
   if (!isOpen) return null;
 
@@ -118,10 +121,10 @@ export default function ProfileEditModal({
       }
 
       onProfileSaved?.(res.profile);
-      onToast?.('Your anonymous profile has been updated.');
+      onToast?.(t('profileEdit.toastUpdated'));
       onClose();
     } catch (err) {
-      setSaveError(err.message || 'Network error while saving');
+      setSaveError(err.message || t('common.errorGeneric'));
     } finally {
       setIsSaving(false);
     }
@@ -130,14 +133,14 @@ export default function ProfileEditModal({
   const selectedMoodObj = PROFILE_MOODS.find(m => m.id === mood) || PROFILE_MOODS[0];
 
   return (
-    <div className="myecho-submodal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label="Edit Profile">
+    <div className="myecho-submodal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label={t('profileEdit.title')}>
       <div className="myecho-submodal-panel edit-profile-modal" onClick={(e) => e.stopPropagation()}>
         <div className="submodal-header">
           <div className="submodal-title-group">
             <Sparkles size={18} className="text-accent" />
-            <h3>Customize Soul Profile</h3>
+            <h3>{t('profileEdit.title')}</h3>
           </div>
-          <button type="button" className="submodal-close-btn" onClick={onClose} aria-label="Close">
+          <button type="button" className="submodal-close-btn" onClick={onClose} aria-label={t('common.close')}>
             <X size={18} />
           </button>
         </div>
@@ -153,7 +156,7 @@ export default function ProfileEditModal({
           <div className="edit-preview-info">
             <div className="edit-preview-name-row">
               <span className="edit-preview-name">{displayName.trim() || 'Midnight Soul'}</span>
-              <span className="edit-preview-mood">{selectedMoodObj.emoji} {selectedMoodObj.id}</span>
+              <span className="edit-preview-mood">{selectedMoodObj.emoji} {t(`moods.${selectedMoodObj.id}.name`, { defaultValue: selectedMoodObj.id })}</span>
             </div>
             <span className="edit-preview-handle">@{username.trim().replace(/^@+/, '').toLowerCase() || 'soul'}</span>
             {bio.trim() && <p className="edit-preview-bio">{bio.trim()}</p>}
@@ -167,21 +170,21 @@ export default function ProfileEditModal({
             className={`edit-sec-tab ${activeSection === 'identity' ? 'active' : ''}`}
             onClick={() => setActiveSection('identity')}
           >
-            Profile & Mood
+            {t('profileEdit.tabIdentity')}
           </button>
           <button
             type="button"
             className={`edit-sec-tab ${activeSection === 'avatar' ? 'active' : ''}`}
             onClick={() => setActiveSection('avatar')}
           >
-            Avatar Studio
+            {t('profileEdit.tabAvatar')}
           </button>
           <button
             type="button"
             className={`edit-sec-tab ${activeSection === 'privacy' ? 'active' : ''}`}
             onClick={() => setActiveSection('privacy')}
           >
-            Privacy
+            {t('profileEdit.tabPrivacy')}
           </button>
         </div>
 
@@ -197,21 +200,20 @@ export default function ProfileEditModal({
             {activeSection === 'identity' && (
               <div className="edit-fields-stack">
                 <div className="edit-field-group">
-                  <label htmlFor="edit-display-name">Anonymous Display Name</label>
+                  <label htmlFor="edit-display-name">{t('profileEdit.displayName')}</label>
                   <input
                     id="edit-display-name"
                     type="text"
                     maxLength={40}
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="e.g. Midnight Soul, Silent Wanderer"
+                    placeholder="Midnight Soul"
                     required
                   />
-                  <span className="field-hint">Never use your real name — keep your identity poetic and free.</span>
                 </div>
 
                 <div className="edit-field-group">
-                  <label htmlFor="edit-username">Public Echo Handle</label>
+                  <label htmlFor="edit-username">{t('profileEdit.username')}</label>
                   <div className="handle-input-wrap">
                     <span className="handle-prefix">@</span>
                     <input
@@ -224,44 +226,42 @@ export default function ProfileEditModal({
                       required
                     />
                   </div>
-                  {usernameStatus.state !== 'idle' ? (
+                  {usernameStatus.state !== 'idle' && (
                     <span className={`username-status-msg ${usernameStatus.state}`}>
                       {usernameStatus.state === 'checking' && <Loader2 size={12} className="animate-spin" />}
                       {usernameStatus.state === 'available' && <Check size={12} />}
                       {usernameStatus.state === 'unavailable' && <AlertCircle size={12} />}
                       <span>{usernameStatus.msg}</span>
                     </span>
-                  ) : (
-                    <span className="field-hint">Lowercase letters, numbers, underscores (3–24 chars). Max 3 changes / 24h.</span>
                   )}
                 </div>
 
                 <div className="edit-field-group">
-                  <label htmlFor="edit-bio">Short Bio <span className="char-counter">{bio.length}/180</span></label>
+                  <label htmlFor="edit-bio">{t('profileEdit.bio')} <span className="char-counter">{formatNumber(bio.length, i18n.language)}/{formatNumber(180, i18n.language)}</span></label>
                   <textarea
                     id="edit-bio"
                     rows={2}
                     maxLength={180}
                     value={bio}
                     onChange={(e) => setBio(e.target.value)}
-                    placeholder="Some words are too heavy to carry alone."
+                    placeholder={t('myEcho.bioPlaceholder')}
                   />
                 </div>
 
                 <div className="edit-field-group">
-                  <label htmlFor="edit-quote">Personal Soul Quote <span className="char-counter">{quote.length}/160</span></label>
+                  <label htmlFor="edit-quote">{t('profileEdit.quote')} <span className="char-counter">{formatNumber(quote.length, i18n.language)}/{formatNumber(160, i18n.language)}</span></label>
                   <input
                     id="edit-quote"
                     type="text"
                     maxLength={160}
                     value={quote}
                     onChange={(e) => setQuote(e.target.value)}
-                    placeholder="A line that stays with you in quiet hours..."
+                    placeholder={t('brand.tagline')}
                   />
                 </div>
 
                 <div className="edit-field-group">
-                  <label>Current Emotional Mood</label>
+                  <label>{t('profileEdit.mood')}</label>
                   <div className="mood-chips-grid">
                     {PROFILE_MOODS.map((m) => (
                       <button
@@ -269,10 +269,10 @@ export default function ProfileEditModal({
                         type="button"
                         className={`mood-chip-btn ${mood === m.id ? 'selected' : ''}`}
                         onClick={() => setMood(m.id)}
-                        title={m.desc}
+                        title={t(`moods.${m.id}.desc`, { defaultValue: m.desc })}
                       >
                         <span>{m.emoji}</span>
-                        <span>{m.id}</span>
+                        <span>{t(`moods.${m.id}.name`, { defaultValue: m.id })}</span>
                       </button>
                     ))}
                   </div>
@@ -283,24 +283,24 @@ export default function ProfileEditModal({
             {activeSection === 'avatar' && (
               <div className="edit-fields-stack">
                 <div className="edit-field-group">
-                  <label>Soul Theme Gradient</label>
+                  <label>{t('profileEdit.avatarTheme')}</label>
                   <div className="avatar-themes-grid">
-                    {AVATAR_THEMES.map((t) => (
+                    {AVATAR_THEMES.map((th) => (
                       <button
-                        key={t.id}
+                        key={th.id}
                         type="button"
-                        className={`avatar-theme-card ${avatarTheme === t.id ? 'selected' : ''}`}
-                        onClick={() => setAvatarTheme(t.id)}
+                        className={`avatar-theme-card ${avatarTheme === th.id ? 'selected' : ''}`}
+                        onClick={() => setAvatarTheme(th.id)}
                       >
-                        <span className="theme-swatch" style={{ background: t.gradient }} />
-                        <span className="theme-name">{t.name}</span>
+                        <span className="theme-swatch" style={{ background: th.gradient }} />
+                        <span className="theme-name">{t(`profileEdit.themes.${th.id}`, { defaultValue: th.name })}</span>
                       </button>
                     ))}
                   </div>
                 </div>
 
                 <div className="edit-field-group">
-                  <label>Abstract Symbol</label>
+                  <label>{t('profileEdit.avatarPattern')}</label>
                   <div className="avatar-patterns-grid">
                     {AVATAR_PATTERNS.map((p) => (
                       <button
@@ -310,14 +310,14 @@ export default function ProfileEditModal({
                         onClick={() => setAvatarPattern(p.id)}
                       >
                         <SoulAvatar themeId={avatarTheme} patternId={p.id} accent={avatarAccent} size="sm" />
-                        <span>{p.name}</span>
+                        <span>{t(`profileEdit.patterns.${p.id}`, { defaultValue: p.name })}</span>
                       </button>
                     ))}
                   </div>
                 </div>
 
                 <div className="edit-field-group">
-                  <label>Glow Accent</label>
+                  <label>{t('profileEdit.avatarAccent')}</label>
                   <div className="avatar-accents-row">
                     {AVATAR_ACCENTS.map((a) => (
                       <button
@@ -343,13 +343,9 @@ export default function ProfileEditModal({
                   <div className="privacy-toggle-info">
                     <div className="privacy-toggle-title">
                       {isPublic ? <Globe size={16} className="text-emerald-400" /> : <Lock size={16} className="text-amber-400" />}
-                      <span>{isPublic ? 'Public Soul Profile' : 'Private Sanctuary Profile'}</span>
+                      <span>{isPublic ? t('settings.publicProfileOn') : t('settings.privateProfileOn')}</span>
                     </div>
-                    <p>
-                      {isPublic
-                        ? 'Strangers with your @username link can read your published Echoes and soul story. Saved Echoes and private keys always remain hidden.'
-                        : 'Only your anonymous name and avatar appear. Your Echoes, reflections, and story are hidden from shared profile links.'}
-                    </p>
+                    <p>{t('settings.publicProfileDesc')}</p>
                   </div>
                   <div className={`sanctuary-switch ${isPublic ? 'on' : ''}`}>
                     <div className="switch-thumb" />
@@ -360,9 +356,9 @@ export default function ProfileEditModal({
                   <div className="privacy-toggle-info">
                     <div className="privacy-toggle-title">
                       <Share2 size={16} className="text-sky-400" />
-                      <span>Allow Profile Link Sharing</span>
+                      <span>{t('settings.allowSharing')}</span>
                     </div>
-                    <p>Enable strangers to visit your public `/profile/@username` page when shared.</p>
+                    <p>{t('settings.allowSharingDesc', { username: username || 'soul' })}</p>
                   </div>
                   <div className={`sanctuary-switch ${allowSharing ? 'on' : ''}`}>
                     <div className="switch-thumb" />
@@ -373,9 +369,9 @@ export default function ProfileEditModal({
                   <div className="privacy-toggle-info">
                     <div className="privacy-toggle-title">
                       <Eye size={16} className="text-rose-400" />
-                      <span>Show Echo Moments on Public Profile</span>
+                      <span>{t('settings.publicMoments')}</span>
                     </div>
-                    <p>Display your active 24-hour public Echo Moments on your shared profile.</p>
+                    <p>{t('settings.publicMomentsDesc')}</p>
                   </div>
                   <div className={`sanctuary-switch ${allowMoments ? 'on' : ''}`}>
                     <div className="switch-thumb" />
@@ -387,16 +383,16 @@ export default function ProfileEditModal({
 
           <div className="submodal-footer">
             <button type="button" className="submodal-btn-secondary" onClick={onClose} disabled={isSaving}>
-              Cancel
+              {t('common.cancel')}
             </button>
             <button type="submit" className="submodal-btn-primary" disabled={isSaving || usernameStatus.state === 'checking'}>
               {isSaving ? (
                 <>
                   <Loader2 size={15} className="animate-spin" />
-                  <span>Saving...</span>
+                  <span>{t('common.saving')}</span>
                 </>
               ) : (
-                <span>Save Changes</span>
+                <span>{t('profileEdit.saveChanges')}</span>
               )}
             </button>
           </div>

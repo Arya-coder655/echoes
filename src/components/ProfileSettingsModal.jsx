@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   X,
   Settings,
@@ -16,8 +17,11 @@ import {
   Globe,
   Lock,
   Share2,
-  Loader2
+  Loader2,
+  Languages
 } from 'lucide-react';
+import LanguageSettingsSection from './LanguageSettingsSection';
+import { formatDateShort } from '../utils/formatters';
 import {
   getAnonymousIdentity,
   generateRecoveryKey,
@@ -38,7 +42,8 @@ export default function ProfileSettingsModal({
   onIdentityChanged,
   onToast
 }) {
-  const [section, setSection] = useState('identity'); // 'identity' | 'privacy'
+  const { t, i18n } = useTranslation();
+  const [section, setSection] = useState('identity'); // 'identity' | 'privacy' | 'language'
   const [identity, setIdentity] = useState(() => getAnonymousIdentity());
   const [showKey, setShowKey] = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
@@ -89,7 +94,7 @@ export default function ProfileSettingsModal({
     if (!recoveryKeyString) return;
     navigator.clipboard.writeText(recoveryKeyString);
     setCopiedKey(true);
-    onToast?.('Recovery key copied. Store it in a safe, private place.');
+    onToast?.(t('settings.toastKeyCopied'));
     setTimeout(() => setCopiedKey(false), 2500);
   };
 
@@ -112,7 +117,7 @@ export default function ProfileSettingsModal({
     a.download = `echoes-recovery-${profile?.username || 'soul'}.txt`;
     a.click();
     URL.revokeObjectURL(url);
-    onToast?.('Recovery key exported safely.');
+    onToast?.(t('settings.toastKeyExported'));
   };
 
   const handleRegenerateKey = async () => {
@@ -123,12 +128,12 @@ export default function ProfileSettingsModal({
         setIdentity(getAnonymousIdentity());
         setShowKey(true);
         setConfirmRegen(false);
-        onToast?.('New recovery key generated. Your previous key is now invalidated.');
+        onToast?.(t('settings.toastKeyRotated'));
       } else {
-        onToast?.(res.error || 'Could not regenerate recovery key.');
+        onToast?.(res.error || t('common.errorGeneric'));
       }
     } catch (err) {
-      onToast?.(err.message || 'Regeneration failed');
+      onToast?.(err.message || t('common.errorGeneric'));
     } finally {
       setIsRegenerating(false);
     }
@@ -144,24 +149,24 @@ export default function ProfileSettingsModal({
       if (res.success) {
         setIdentity(getAnonymousIdentity());
         setRecoveryInput('');
-        onToast?.('Anonymous identity restored! Reloading your sanctuary...');
+        onToast?.(t('settings.toastRestored'));
         onIdentityChanged?.();
         onClose();
       } else {
-        setRecoveryError(res.error || 'Invalid or mismatched recovery key.');
+        setRecoveryError(res.error || t('common.errorGeneric'));
       }
     } catch (err) {
-      setRecoveryError(err.message || 'Restoration failed.');
+      setRecoveryError(err.message || t('common.errorGeneric'));
     } finally {
       setIsRecovering(false);
     }
   };
 
   const handleReset = () => {
-    if (window.confirm('Create a fresh anonymous identity? You will lose access to your current Echoes and profile unless you backed up your recovery key.')) {
+    if (window.confirm(t('settings.confirmReset'))) {
       resetAnonymousIdentity();
       setIdentity(getAnonymousIdentity());
-      onToast?.('Created a brand-new anonymous identity.');
+      onToast?.(t('settings.toastFreshIdentity'));
       onIdentityChanged?.();
       onClose();
     }
@@ -173,39 +178,54 @@ export default function ProfileSettingsModal({
     setIsUpdatingPrivacy(false);
     if (res.success && res.profile) {
       onProfileSaved?.(res.profile);
-      onToast?.('Privacy preference saved.');
+      onToast?.(t('settings.toastPrivacySaved'));
     } else {
-      onToast?.(res.error || 'Could not update setting');
+      onToast?.(res.error || t('common.errorGeneric'));
     }
   };
 
   return (
-    <div className="myecho-submodal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label="Profile Settings">
+    <div className="myecho-submodal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label={t('settings.title')}>
       <div className="myecho-submodal-panel settings-modal" onClick={(e) => e.stopPropagation()}>
         <div className="submodal-header">
           <div className="submodal-title-group">
             <Settings size={18} className="text-accent" />
-            <h3>Profile Settings</h3>
+            <h3>{t('settings.title')}</h3>
           </div>
-          <button type="button" className="submodal-close-btn" onClick={onClose} aria-label="Close settings">
+          <button type="button" className="submodal-close-btn" onClick={onClose} aria-label={t('common.close')}>
             <X size={18} />
           </button>
         </div>
 
-        <div className="edit-section-tabs">
+        <div className="edit-section-tabs" role="tablist">
           <button
             type="button"
+            role="tab"
+            aria-selected={section === 'identity'}
             className={`edit-sec-tab ${section === 'identity' ? 'active' : ''}`}
             onClick={() => setSection('identity')}
           >
-            Identity &amp; Recovery
+            {t('settings.tabIdentity')}
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={section === 'privacy'}
             className={`edit-sec-tab ${section === 'privacy' ? 'active' : ''}`}
             onClick={() => setSection('privacy')}
           >
-            Privacy &amp; Safety
+            {t('settings.tabPrivacy')}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={section === 'language'}
+            data-settings-tab="language"
+            className={`edit-sec-tab ${section === 'language' ? 'active' : ''}`}
+            onClick={() => setSection('language')}
+          >
+            <Languages size={14} style={{ display: 'inline', verticalAlign: '-2px', marginInlineEnd: 6 }} />
+            {t('settings.tabLanguage')}
           </button>
         </div>
 
@@ -216,17 +236,12 @@ export default function ProfileSettingsModal({
               <div className="settings-info-box">
                 <div className="settings-info-head">
                   <ShieldCheck size={18} className="text-emerald-400" />
-                  <h4>Why Your Recovery Key Matters</h4>
+                  <h4>{t('settings.whyKeyTitle')}</h4>
                 </div>
-                <p>
-                  Echoes never asks for an email address, phone number, or password. Instead, your profile,
-                  published Echoes, Saved Echoes, and Reflections are bound to a private cryptographic key stored in this browser.
-                </p>
+                <p>{t('settings.whyKeyDesc')}</p>
                 <p className="settings-warning-note">
                   <AlertTriangle size={14} />
-                  <span>
-                    Losing both your browser storage (clearing site data / switching devices) and this recovery key may permanently lose access to your anonymous identity.
-                  </span>
+                  <span>{t('settings.whyKeyWarn')}</span>
                 </p>
               </div>
 
@@ -235,13 +250,13 @@ export default function ProfileSettingsModal({
                 <div className="key-panel-title-row">
                   <span className="key-panel-label">
                     <Key size={14} className="text-amber-400" />
-                    Private Backup Key
+                    {t('settings.backupKeyLabel')}
                   </span>
-                  <span className="key-never-share">Never share publicly</span>
+                  <span className="key-never-share">{t('settings.neverShare')}</span>
                 </div>
 
                 <div className="settings-key-box">
-                  <code className="settings-key-code">
+                  <code className="settings-key-code" dir="ltr">
                     {showKey ? recoveryKeyString : '••••••••••••••••••••••••••••••••••••••••••••••••'}
                   </code>
                   <div className="settings-key-actions">
@@ -249,7 +264,7 @@ export default function ProfileSettingsModal({
                       type="button"
                       className="key-icon-btn"
                       onClick={() => setShowKey(!showKey)}
-                      title={showKey ? 'Hide recovery key' : 'Reveal recovery key'}
+                      title={showKey ? t('common.close') : t('common.loading')}
                     >
                       {showKey ? <EyeOff size={15} /> : <Eye size={15} />}
                     </button>
@@ -257,7 +272,7 @@ export default function ProfileSettingsModal({
                       type="button"
                       className="key-icon-btn"
                       onClick={handleCopyKey}
-                      title="Copy recovery key"
+                      title={t('common.copy')}
                     >
                       {copiedKey ? <Check size={15} className="text-emerald-400" /> : <Copy size={15} />}
                     </button>
@@ -265,7 +280,7 @@ export default function ProfileSettingsModal({
                       type="button"
                       className="key-icon-btn"
                       onClick={handleDownloadKey}
-                      title="Download .txt backup"
+                      title={t('share.downloadCard')}
                     >
                       <Download size={15} />
                     </button>
@@ -280,13 +295,11 @@ export default function ProfileSettingsModal({
                     onClick={() => setConfirmRegen(true)}
                   >
                     <RefreshCw size={13} />
-                    <span>Regenerate Recovery Key</span>
+                    <span>{t('settings.regenBtn')}</span>
                   </button>
                 ) : (
                   <div className="regen-confirm-box">
-                    <p>
-                      Regenerating rotates your secret while keeping your profile and Echoes intact. Any older recovery key copy will stop working immediately.
-                    </p>
+                    <p>{t('settings.regenWarn')}</p>
                     <div className="regen-confirm-actions">
                       <button
                         type="button"
@@ -294,7 +307,7 @@ export default function ProfileSettingsModal({
                         onClick={() => setConfirmRegen(false)}
                         disabled={isRegenerating}
                       >
-                        Cancel
+                        {t('common.cancel')}
                       </button>
                       <button
                         type="button"
@@ -302,7 +315,7 @@ export default function ProfileSettingsModal({
                         onClick={handleRegenerateKey}
                         disabled={isRegenerating}
                       >
-                        {isRegenerating ? <Loader2 size={13} className="animate-spin" /> : 'Confirm Rotate Key'}
+                        {isRegenerating ? <Loader2 size={13} className="animate-spin" /> : t('settings.confirmRotate')}
                       </button>
                     </div>
                   </div>
@@ -311,25 +324,29 @@ export default function ProfileSettingsModal({
 
               {/* Restore Identity Form */}
               <div className="settings-restore-box">
-                <h5>Restore Identity from Another Device</h5>
+                <h5>{t('settings.restoreHeading')}</h5>
                 <form onSubmit={handleRestore} className="settings-restore-form">
                   <input
                     type="text"
-                    placeholder="Paste ECHO-REC-... recovery key"
+                    placeholder={t('settings.restorePlaceholder')}
                     value={recoveryInput}
                     onChange={(e) => setRecoveryInput(e.target.value)}
                   />
                   <button type="submit" disabled={isRecovering || !recoveryInput.trim()}>
-                    {isRecovering ? 'Restoring...' : 'Restore'}
+                    {isRecovering ? t('settings.restoring') : t('settings.restoreBtn')}
                   </button>
                 </form>
                 {recoveryError && <p className="settings-error-text">{recoveryError}</p>}
               </div>
 
               <div className="settings-footer-meta">
-                <span>Member since {new Date(profile?.memberSince || identity?.createdAt || Date.now()).toLocaleDateString()}</span>
+                <span>
+                  {t('settings.memberSince', {
+                    date: formatDateShort(profile?.memberSince || identity?.createdAt || Date.now(), i18n.language)
+                  })}
+                </span>
                 <button type="button" className="reset-link-danger" onClick={handleReset}>
-                  Start Fresh Identity
+                  {t('settings.startFresh')}
                 </button>
               </div>
             </div>
@@ -344,9 +361,9 @@ export default function ProfileSettingsModal({
                 <div className="privacy-toggle-info">
                   <div className="privacy-toggle-title">
                     {profile?.isPublic !== false ? <Globe size={16} className="text-emerald-400" /> : <Lock size={16} className="text-amber-400" />}
-                    <span>{profile?.isPublic !== false ? 'Public Profile Enabled' : 'Private Profile Enabled'}</span>
+                    <span>{profile?.isPublic !== false ? t('settings.publicProfileOn') : t('settings.privateProfileOn')}</span>
                   </div>
-                  <p>Control whether visitors can read your Echoes &amp; Soul Story when opening your profile link.</p>
+                  <p>{t('settings.publicProfileDesc')}</p>
                 </div>
                 <div className={`sanctuary-switch ${profile?.isPublic !== false ? 'on' : ''}`}>
                   <div className="switch-thumb" />
@@ -360,9 +377,9 @@ export default function ProfileSettingsModal({
                 <div className="privacy-toggle-info">
                   <div className="privacy-toggle-title">
                     <Share2 size={16} className="text-sky-400" />
-                    <span>Allow Profile Sharing</span>
+                    <span>{t('settings.allowSharing')}</span>
                   </div>
-                  <p>Allow `/profile/@{profile?.username}` links to resolve publicly.</p>
+                  <p>{t('settings.allowSharingDesc', { username: profile?.username || 'soul' })}</p>
                 </div>
                 <div className={`sanctuary-switch ${profile?.allowSharing !== false ? 'on' : ''}`}>
                   <div className="switch-thumb" />
@@ -376,9 +393,9 @@ export default function ProfileSettingsModal({
                 <div className="privacy-toggle-info">
                   <div className="privacy-toggle-title">
                     <Eye size={16} className="text-rose-400" />
-                    <span>Public Echo Moments</span>
+                    <span>{t('settings.publicMoments')}</span>
                   </div>
-                  <p>Show active 24h public Echo Moments on your shared profile.</p>
+                  <p>{t('settings.publicMomentsDesc')}</p>
                 </div>
                 <div className={`sanctuary-switch ${profile?.allowMoments !== false ? 'on' : ''}`}>
                   <div className="switch-thumb" />
@@ -389,19 +406,19 @@ export default function ProfileSettingsModal({
               <div className="safety-management-box">
                 <div className="safety-mgmt-head">
                   <ShieldBan size={15} style={{ color: '#FF704F' }} />
-                  <h5>Blocked Souls ({safetyLists.blocked.length})</h5>
+                  <h5>{t('settings.blockedHeading', { count: safetyLists.blocked.length })}</h5>
                 </div>
                 {loadingSafety ? (
-                  <p className="safety-mgmt-empty">Loading safety controls...</p>
+                  <p className="safety-mgmt-empty">{t('settings.loadingSafety')}</p>
                 ) : safetyLists.blocked.length === 0 ? (
-                  <p className="safety-mgmt-empty">No blocked souls. When you block someone, they cannot interact with your Echoes or connect with you.</p>
+                  <p className="safety-mgmt-empty">{t('settings.emptyBlocked')}</p>
                 ) : (
                   <div className="safety-mgmt-list">
                     {safetyLists.blocked.map((item) => (
                       <div key={item.token} className="safety-mgmt-row">
                         <div>
-                          <strong>{item.displayName || 'Stranger'}</strong>
-                          <span>{item.username ? `@${item.username}` : 'Anonymous Soul'}</span>
+                          <strong>{item.displayName || t('common.stranger')}</strong>
+                          <span>{item.username ? `@${item.username}` : t('myEcho.anonymousSoul')}</span>
                         </div>
                         <button
                           type="button"
@@ -413,12 +430,12 @@ export default function ProfileSettingsModal({
                                 ...prev,
                                 blocked: prev.blocked.filter((b) => b.token !== item.token)
                               }));
-                              onToast?.('Soul unblocked.');
+                              onToast?.(t('settings.toastUnblocked'));
                               window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
                             }
                           }}
                         >
-                          Unblock
+                          {t('settings.unblock')}
                         </button>
                       </div>
                     ))}
@@ -429,19 +446,19 @@ export default function ProfileSettingsModal({
               <div className="safety-management-box">
                 <div className="safety-mgmt-head">
                   <VolumeX size={15} style={{ color: '#9CA3AF' }} />
-                  <h5>Muted Souls ({safetyLists.muted.length})</h5>
+                  <h5>{t('settings.mutedHeading', { count: safetyLists.muted.length })}</h5>
                 </div>
                 {loadingSafety ? (
-                  <p className="safety-mgmt-empty">Loading muted list...</p>
+                  <p className="safety-mgmt-empty">{t('settings.loadingMuted')}</p>
                 ) : safetyLists.muted.length === 0 ? (
-                  <p className="safety-mgmt-empty">No muted souls. Muting hides someone&apos;s whispers, moments, and notifications from your view quietly.</p>
+                  <p className="safety-mgmt-empty">{t('settings.emptyMuted')}</p>
                 ) : (
                   <div className="safety-mgmt-list">
                     {safetyLists.muted.map((item) => (
                       <div key={item.token} className="safety-mgmt-row">
                         <div>
-                          <strong>{item.displayName || 'Stranger'}</strong>
-                          <span>{item.username ? `@${item.username}` : 'Anonymous Soul'}</span>
+                          <strong>{item.displayName || t('common.stranger')}</strong>
+                          <span>{item.username ? `@${item.username}` : t('myEcho.anonymousSoul')}</span>
                         </div>
                         <button
                           type="button"
@@ -453,12 +470,12 @@ export default function ProfileSettingsModal({
                                 ...prev,
                                 muted: prev.muted.filter((m) => m.token !== item.token)
                               }));
-                              onToast?.('Soul unmuted.');
+                              onToast?.(t('settings.toastUnmuted'));
                               window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
                             }
                           }}
                         >
-                          Unmute
+                          {t('settings.unmute')}
                         </button>
                       </div>
                     ))}
@@ -466,6 +483,10 @@ export default function ProfileSettingsModal({
                 )}
               </div>
             </div>
+          )}
+
+          {section === 'language' && (
+            <LanguageSettingsSection onToast={onToast} />
           )}
         </div>
       </div>

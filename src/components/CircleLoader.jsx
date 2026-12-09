@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 
 /**
  * Signature Soul Loading Sanctuary Animation
@@ -6,16 +7,19 @@ import React from 'react';
  * drifting particles, and gentle breathing cadence respecting prefers-reduced-motion.
  */
 export default function CircleLoader({
-  message = 'Opening sanctuary portal...',
-  subtext = 'A quiet moment of reflection',
+  message,
+  subtext,
   isFullScreen = true
 }) {
+  const { t } = useTranslation();
+  const displayMessage = message || t('system.openingPortal');
+  const displaySubtext = subtext === undefined ? t('system.openingSubtext') : subtext;
   return (
     <div
       className={`echoes-circle-loader-backdrop soul-loading-backdrop ${isFullScreen ? 'is-fullscreen' : 'is-inline'}`}
       role="status"
       aria-live="polite"
-      aria-label={message}
+      aria-label={displayMessage}
     >
       <div className="circle-loader-ambient-glow soul-loader-aura" />
 
@@ -63,9 +67,9 @@ export default function CircleLoader({
         </div>
 
         <div className="circle-loader-text-wrap">
-          <h4 className="circle-loader-title">Echoes Sanctuary</h4>
-          <p className="circle-loader-message">{message}</p>
-          {subtext && <span className="circle-loader-subtext">{subtext}</span>}
+          <h4 className="circle-loader-title">{t('brand.fullName')}</h4>
+          <p className="circle-loader-message">{displayMessage}</p>
+          {displaySubtext && <span className="circle-loader-subtext">{displaySubtext}</span>}
         </div>
       </div>
     </div>

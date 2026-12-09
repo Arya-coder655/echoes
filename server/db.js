@@ -305,6 +305,9 @@ export async function initDatabase() {
       if (!existingProfCols.has('show_achievements')) {
         await pool.query('ALTER TABLE anonymous_profiles ADD COLUMN show_achievements TINYINT(1) DEFAULT 1');
       }
+      if (!existingProfCols.has('preferred_language')) {
+        await pool.query('ALTER TABLE anonymous_profiles ADD COLUMN preferred_language VARCHAR(16) DEFAULT NULL');
+      }
 
       const [momentCols] = await pool.query('DESCRIBE echo_moments');
       const existingMomentCols = new Set(momentCols.map(c => c.Field));
@@ -1878,7 +1881,17 @@ export async function recoverIdentity(recoveryKey) {
       return { success: false, error: 'Invalid recovery credentials. Identity not found or secret does not match.' };
     }
 
-    return { success: true, identityId: id, identitySecret: secret };
+    const [profRows] = await pool.query(
+      'SELECT preferred_language FROM anonymous_profiles WHERE identity_id = ? LIMIT 1',
+      [id]
+    );
+
+    return {
+      success: true,
+      identityId: id,
+      identitySecret: secret,
+      preferredLanguage: profRows?.[0]?.preferred_language || null
+    };
   } catch (err) {
     return { success: false, error: 'Failed to decode recovery key: ' + err.message };
   }
@@ -2410,6 +2423,7 @@ function formatProfileRow(row, includeChangeLimits = false) {
   if (includeChangeLimits) {
     obj.usernameChangesCount = Number(row.username_changes_count || 0);
     obj.lastUsernameChangeAt = Number(row.last_username_change_at || 0);
+    obj.preferredLanguage = row.preferred_language || null;
   }
   return obj;
 }
@@ -2674,18 +2688,25 @@ export async function updateMyEchoProfile(identityId, payload = {}) {
   const nextAllowSharing = payload.allowSharing !== undefined ? (payload.allowSharing ? 1 : 0) : currentRow.allow_sharing;
   const nextAllowMoments = payload.allowMoments !== undefined ? (payload.allowMoments ? 1 : 0) : currentRow.allow_moments;
   const nextShowAchievements = payload.showAchievements !== undefined ? (payload.showAchievements ? 1 : 0) : (currentRow.show_achievements ?? 1);
+  const SUPPORTED_LANGS = new Set(['en', 'zh-CN', 'hi', 'es', 'ar', 'fr', 'bn', 'pt-BR', 'id', 'ur', 'de', 'ru', 'ja', 'ko', 'it']);
+  const nextPreferredLanguage =
+    typeof payload.preferredLanguage === 'string' && SUPPORTED_LANGS.has(payload.preferredLanguage.trim())
+      ? payload.preferredLanguage.trim()
+      : (currentRow.preferred_language || null);
 
   await pool.query(
     `UPDATE anonymous_profiles
      SET display_name = ?, username = ?, bio = ?, quote = ?, mood = ?,
          avatar_theme = ?, avatar_pattern = ?, avatar_accent = ?,
          is_public = ?, allow_sharing = ?, allow_moments = ?, show_achievements = ?,
+         preferred_language = ?,
          username_changes_count = ?, last_username_change_at = ?, updated_at = ?
      WHERE identity_id = ?`,
     [
       nextDisplayName, nextUsername, nextBio, nextQuote, nextMood,
       nextAvatarTheme, nextAvatarPattern, nextAccent,
       nextIsPublic, nextAllowSharing, nextAllowMoments, nextShowAchievements,
+      nextPreferredLanguage,
       nextChangesCount, nextLastChangeAt, now,
       identityId
     ]

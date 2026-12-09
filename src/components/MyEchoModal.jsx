@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   X,
   Grid,
@@ -34,6 +35,7 @@ import { EchoMomentCreatorModal, EchoMomentViewerModal } from './EchoMomentModal
 import SoulConnectionsPanel from './SoulConnectionsPanel';
 import SoulAchievementsSection from './SoulAchievementsSection';
 import { SoulGridSkeleton } from './SoulSkeletons';
+import { formatRelativeTime, formatNumber, formatDateShort } from '../utils/formatters';
 import {
   getCachedLocalProfile,
   fetchMyEchoProfile,
@@ -61,19 +63,6 @@ const RX_EMOJI = {
   gratitude: '🙏'
 };
 
-function formatTimeAgo(timestamp) {
-  if (!timestamp) return 'Just now';
-  const seconds = Math.floor((Date.now() - Number(timestamp)) / 1000);
-  if (seconds < 60) return 'Just now';
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days}d ago`;
-  return new Date(timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-}
-
 export default function MyEchoModal({
   isOpen,
   initialTab = null,
@@ -88,6 +77,7 @@ export default function MyEchoModal({
   onBookmarkRemoved,
   onToast
 }) {
+  const { t, i18n } = useTranslation();
   const [activeTab, setActiveTab] = useState(initialTab || 'echoes'); // 'echoes' | 'saved' | 'reflections' | 'journey' | 'connections' | 'activity'
   const [activitySubTab, setActivitySubTab] = useState('replies'); // 'replies' | 'notifications'
 
@@ -242,11 +232,11 @@ export default function MyEchoModal({
     if (res.success) {
       setPosts((prev) => prev.filter((p) => p.id !== echoId));
       setStats((prev) => ({ ...prev, echoes: Math.max(0, prev.echoes - 1) }));
-      onToast?.('Your Echo has been permanently erased.');
+      onToast?.(t('myEcho.eraseForever'));
       onEchoDeleted?.(echoId);
       loadProfileBundle();
     } else {
-      onToast?.(res.error || 'Could not erase Echo.');
+      onToast?.(res.error || t('common.errorGeneric'));
     }
   };
 
@@ -255,7 +245,7 @@ export default function MyEchoModal({
     if (res.success) {
       setBookmarks((prev) => prev.filter((b) => b.id !== echoId));
       setStats((prev) => ({ ...prev, bookmarks: Math.max(0, prev.bookmarks - 1) }));
-      onToast?.('Removed from Saved Echoes.');
+      onToast?.(t('card.toastBookmarkRemoved'));
       onBookmarkRemoved?.(echoId);
     }
   };
@@ -268,10 +258,10 @@ export default function MyEchoModal({
       if (res.success) {
         setReflections((prev) => prev.filter((r) => r.id !== deleteCommentConfirm.id));
         setStats((prev) => ({ ...prev, reflections: Math.max(0, prev.reflections - 1) }));
-        onToast?.('Your reflection has been removed.');
+        onToast?.(t('comments.toastDeleted'));
         loadProfileBundle();
       } else {
-        onToast?.(res.error || 'Failed to delete reflection.');
+        onToast?.(res.error || t('comments.toastFailed'));
       }
     } finally {
       setIsDeletingComment(false);
@@ -284,7 +274,7 @@ export default function MyEchoModal({
     setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
     setReplies((prev) => prev.map((r) => ({ ...r, isRead: true })));
     setStats((prev) => ({ ...prev, unreadNotifications: 0 }));
-    onToast?.('All sanctuary notices marked as read.');
+    onToast?.(t('myEcho.markAllRead'));
   };
 
   const getCategoryMeta = (catId) => {
@@ -309,7 +299,7 @@ export default function MyEchoModal({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="My Echo Profile"
+      aria-label={t('nav.myEcho')}
     >
       <div
         className="myecho-profile-shell"
@@ -319,15 +309,15 @@ export default function MyEchoModal({
         <header className="myecho-topbar">
           <div className="myecho-topbar-left">
             <span className="myecho-topbar-handle">
-              @{profile?.username || 'loading'}
+              @{profile?.username || '...'}
             </span>
             {profile && (
               <span
                 className={`myecho-privacy-pill ${profile.isPublic ? 'public' : 'private'}`}
-                title={profile.isPublic ? 'Public Soul Profile' : 'Private Sanctuary Profile'}
+                title={profile.isPublic ? t('myEcho.publicStatus') : t('myEcho.privateStatus')}
               >
                 {profile.isPublic ? <Globe size={11} /> : <Lock size={11} />}
-                <span>{profile.isPublic ? 'Public' : 'Private'}</span>
+                <span>{profile.isPublic ? t('myEcho.publicStatus') : t('myEcho.privateStatus')}</span>
               </span>
             )}
           </div>
@@ -337,13 +327,13 @@ export default function MyEchoModal({
               type="button"
               className={`myecho-topbar-icon-btn ${activeTab === 'activity' ? 'active' : ''}`}
               onClick={() => setActiveTab('activity')}
-              title="Replies & Sanctuary Activity"
-              aria-label="Activity"
+              title={t('myEcho.tabActivity')}
+              aria-label={t('myEcho.tabActivity')}
             >
               <Bell size={18} />
               {stats.unreadNotifications > 0 && (
                 <span className="topbar-unread-badge">
-                  {stats.unreadNotifications > 9 ? '9+' : stats.unreadNotifications}
+                  {stats.unreadNotifications > 9 ? '9+' : formatNumber(stats.unreadNotifications, i18n.language)}
                 </span>
               )}
             </button>
@@ -352,8 +342,8 @@ export default function MyEchoModal({
               type="button"
               className="myecho-topbar-icon-btn"
               onClick={() => setSettingsOpen(true)}
-              title="Profile Settings, Privacy & Identity Recovery"
-              aria-label="Profile Settings"
+              title={t('settings.title')}
+              aria-label={t('settings.title')}
             >
               <Settings size={18} />
             </button>
@@ -362,7 +352,7 @@ export default function MyEchoModal({
               type="button"
               className="myecho-topbar-icon-btn close-x"
               onClick={onClose}
-              aria-label="Close My Echo"
+              aria-label={t('common.close')}
             >
               <X size={20} />
             </button>
@@ -396,14 +386,14 @@ export default function MyEchoModal({
                       setEditOpen(true);
                     }
                   }}
-                  title={moments.length > 0 ? 'View active Echo Moment' : 'Customize Soul Avatar'}
+                  title={moments.length > 0 ? t('moments.createTitle') : t('profileEdit.tabAvatar')}
                 />
                 <button
                   type="button"
                   className="avatar-quick-add-moment"
                   onClick={() => setMomentCreatorOpen(true)}
-                  title="Add 24h Echo Moment"
-                  aria-label="Add Echo Moment"
+                  title={t('moments.createTitle')}
+                  aria-label={t('myEcho.newMoment')}
                 >
                   <Plus size={13} />
                 </button>
@@ -413,16 +403,16 @@ export default function MyEchoModal({
               <div className="myecho-identity-col">
                 <div className="myecho-name-mood-row">
                   <h2 className="myecho-display-name">
-                    {loadingProfile && !profile ? 'Awakening Soul...' : (profile?.displayName || 'Midnight Soul')}
+                    {loadingProfile && !profile ? t('myEcho.awakeningSoul') : (profile?.displayName || 'Midnight Soul')}
                   </h2>
                   <button
                     type="button"
                     className="myecho-mood-pill"
                     onClick={() => setEditOpen(true)}
-                    title="Change current mood"
+                    title={t('myEcho.currentMood')}
                   >
                     <span>{moodMeta.emoji}</span>
-                    <span>{moodMeta.id}</span>
+                    <span>{t(`moods.${moodMeta.id}.name`, { defaultValue: moodMeta.id })}</span>
                   </button>
                 </div>
 
@@ -437,8 +427,8 @@ export default function MyEchoModal({
                     className={`myecho-stat-btn ${activeTab === 'echoes' ? 'active' : ''}`}
                     onClick={() => setActiveTab('echoes')}
                   >
-                    <strong>{stats.echoes}</strong>
-                    <span>Echoes</span>
+                    <strong>{formatNumber(stats.echoes, i18n.language)}</strong>
+                    <span>{t('myEcho.statEchoes')}</span>
                   </button>
                   <div className="myecho-stat-divider" />
                   <button
@@ -446,30 +436,30 @@ export default function MyEchoModal({
                     className={`myecho-stat-btn ${activeTab === 'reflections' ? 'active' : ''}`}
                     onClick={() => setActiveTab('reflections')}
                   >
-                    <strong>{stats.reflections}</strong>
-                    <span>Reflections</span>
+                    <strong>{formatNumber(stats.reflections, i18n.language)}</strong>
+                    <span>{t('myEcho.statReflections')}</span>
                   </button>
                   <div className="myecho-stat-divider" />
                   <button
                     type="button"
                     className={`myecho-stat-btn ${activeTab === 'connections' ? 'active' : ''}`}
                     onClick={() => setActiveTab('connections')}
-                    title="Mutual Soul Connections"
+                    title={t('myEcho.tabConnections')}
                   >
-                    <strong>{stats.connections}</strong>
-                    <span>Connections</span>
+                    <strong>{formatNumber(stats.connections, i18n.language)}</strong>
+                    <span>{t('myEcho.statConnections')}</span>
                   </button>
                 </div>
               </div>
             </div>
 
-            {/* Bio & Personal Quote */}
+            {/* Bio & Personal Quote (UGC preserved verbatim!) */}
             <div className="myecho-bio-block">
               {profile?.bio ? (
                 <p className="myecho-bio-text">{profile.bio}</p>
               ) : (
                 <p className="myecho-bio-placeholder" onClick={() => setEditOpen(true)}>
-                  Tap &ldquo;Edit Profile&rdquo; to whisper a short bio for your anonymous space...
+                  {t('myEcho.bioPlaceholder')}
                 </p>
               )}
               {profile?.quote && (
@@ -485,7 +475,7 @@ export default function MyEchoModal({
                 onClick={() => setEditOpen(true)}
               >
                 <Edit3 size={14} />
-                <span>Edit Profile</span>
+                <span>{t('myEcho.editProfile')}</span>
               </button>
 
               <button
@@ -494,7 +484,7 @@ export default function MyEchoModal({
                 onClick={() => setShareProfileOpen(true)}
               >
                 <Share2 size={14} />
-                <span>Share Profile</span>
+                <span>{t('myEcho.shareProfile')}</span>
               </button>
 
               <button
@@ -506,13 +496,13 @@ export default function MyEchoModal({
                 }}
               >
                 <Plus size={15} />
-                <span>Release Echo</span>
+                <span>{t('myEcho.releaseEcho')}</span>
               </button>
             </div>
           </section>
 
           {/* SECTION 2: ECHO MOMENTS (24h TEMPORARY EMOTIONAL BUBBLES) */}
-          <section className="echo-moments-strip" aria-label="Echo Moments">
+          <section className="echo-moments-strip" aria-label={t('moments.createTitle')}>
             <div className="moments-scroll-track">
               {/* Create Moment Bubble */}
               <button
@@ -525,7 +515,7 @@ export default function MyEchoModal({
                     <Plus size={20} />
                   </div>
                 </div>
-                <span className="moment-bubble-label">New Moment</span>
+                <span className="moment-bubble-label">{t('myEcho.newMoment')}</span>
               </button>
 
               {/* Active 24h Moments */}
@@ -543,7 +533,7 @@ export default function MyEchoModal({
                         <span className="moment-bubble-emoji">{m.moodIcon}</span>
                       </div>
                     </div>
-                    <span className="moment-bubble-label">{m.momentType}</span>
+                    <span className="moment-bubble-label">{t(`moments.types.${m.momentType}`, { defaultValue: m.momentType })}</span>
                   </button>
                 );
               })}
@@ -556,73 +546,73 @@ export default function MyEchoModal({
                   onClick={() => setMomentCreatorOpen(true)}
                 >
                   <Sparkles size={14} className="text-amber-400" />
-                  <span>Share a fleeting 24h Echo Moment — Today&apos;s Mood, A Memory, or A Whisper</span>
+                  <span>{t('myEcho.momentEmptyHint')}</span>
                 </button>
               )}
             </div>
           </section>
 
           {/* SECTION 3: MINIMAL INSTAGRAM-STYLE CONTENT NAVIGATION BAR */}
-          <nav className="profile-content-nav" aria-label="Profile Sections">
+          <nav className="profile-content-nav" aria-label={t('nav.myEcho')}>
             <button
               type="button"
               className={`profile-nav-tab ${activeTab === 'echoes' ? 'active' : ''}`}
               onClick={() => setActiveTab('echoes')}
-              title="My Echoes"
+              title={t('myEcho.tabEchoes')}
             >
               <Grid size={16} />
-              <span>My Echoes</span>
+              <span>{t('myEcho.tabEchoes')}</span>
             </button>
 
             <button
               type="button"
               className={`profile-nav-tab ${activeTab === 'saved' ? 'active' : ''}`}
               onClick={() => setActiveTab('saved')}
-              title="Saved Echoes"
+              title={t('myEcho.tabSaved')}
             >
               <Bookmark size={16} />
-              <span>Saved</span>
+              <span>{t('myEcho.tabSaved')}</span>
             </button>
 
             <button
               type="button"
               className={`profile-nav-tab ${activeTab === 'reflections' ? 'active' : ''}`}
               onClick={() => setActiveTab('reflections')}
-              title="My Reflections"
+              title={t('myEcho.tabReflections')}
             >
               <MessageSquare size={16} />
-              <span>Reflections</span>
+              <span>{t('myEcho.tabReflections')}</span>
             </button>
 
             <button
               type="button"
               className={`profile-nav-tab ${activeTab === 'journey' ? 'active' : ''}`}
               onClick={() => setActiveTab('journey')}
-              title="Story, Soul Badges & Emotional Journey"
+              title={t('myEcho.tabStory')}
             >
               <Compass size={16} />
-              <span>Soul Story</span>
+              <span>{t('myEcho.tabStory')}</span>
             </button>
 
             <button
               type="button"
               className={`profile-nav-tab ${activeTab === 'connections' ? 'active' : ''}`}
               onClick={() => setActiveTab('connections')}
-              title="My Soul Connections"
+              title={t('myEcho.tabConnections')}
             >
               <HeartHandshake size={16} />
-              <span>Connections</span>
+              <span>{t('myEcho.tabConnections')}</span>
             </button>
 
             <button
               type="button"
               className={`profile-nav-tab ${activeTab === 'activity' ? 'active' : ''}`}
               onClick={() => setActiveTab('activity')}
-              title="Replies & Notices"
+              title={t('myEcho.tabActivity')}
             >
               <Bell size={16} />
               <span>
-                Activity
+                {t('myEcho.tabActivity')}
                 {stats.unreadNotifications > 0 && <em className="tab-unread-dot" />}
               </span>
             </button>
@@ -642,10 +632,8 @@ export default function MyEchoModal({
                         <div className="sanctuary-empty-icon">
                           <Feather size={26} />
                         </div>
-                        <h4>This corner is waiting for your first Echo</h4>
-                        <p>
-                          Whisper an unspoken letter, quiet regret, or midnight thought. Everything stays anonymous.
-                        </p>
+                        <h4>{t('myEcho.emptyEchoesTitle')}</h4>
+                        <p>{t('myEcho.emptyEchoesDesc')}</p>
                         <button
                           type="button"
                           className="profile-btn-accent"
@@ -655,7 +643,7 @@ export default function MyEchoModal({
                           }}
                         >
                           <Plus size={15} />
-                          <span>Release Your First Echo</span>
+                          <span>{t('myEcho.releaseFirstEcho')}</span>
                         </button>
                       </div>
                     ) : (
@@ -684,22 +672,22 @@ export default function MyEchoModal({
                               )}
 
                               <div className="ig-tile-top">
-                                <span className="ig-tile-cat">{cat.label}</span>
-                                <span className="ig-tile-date">{formatTimeAgo(post.timestamp)}</span>
+                                <span className="ig-tile-cat">{t(`categories.${post.category}`, { defaultValue: cat.label })}</span>
+                                <span className="ig-tile-date">{formatRelativeTime(post.timestamp, i18n.language)}</span>
                               </div>
 
                               <div className="ig-tile-middle">
-                                <div className="ig-tile-recipient">{post.name || 'To: The Universe'}</div>
+                                <div className="ig-tile-recipient">{post.name || t('composer.defaultRecipient')}</div>
                                 <p className="ig-tile-snippet">{post.message}</p>
                               </div>
 
                               <div className="ig-tile-bottom">
                                 <div className="ig-tile-counts">
-                                  <span><Heart size={12} /> {post.likes || 0}</span>
-                                  <span><MessageCircle size={12} /> {post.comments?.length || 0}</span>
+                                  <span><Heart size={12} /> {formatNumber(post.likes || 0, i18n.language)}</span>
+                                  <span><MessageCircle size={12} /> {formatNumber(post.comments?.length || 0, i18n.language)}</span>
                                 </div>
                                 {post.status === 'under_review' && (
-                                  <span className="ig-tile-review-dot" title="Under guardian review" />
+                                  <span className="ig-tile-review-dot" title={t('myEcho.underReview')} />
                                 )}
                               </div>
                             </article>
@@ -718,12 +706,10 @@ export default function MyEchoModal({
                         <div className="sanctuary-empty-icon sky">
                           <Bookmark size={26} />
                         </div>
-                        <h4>No saved Echoes yet</h4>
-                        <p>
-                          Bookmark whispers across the sanctuary that speak to your heart, and revisit them privately here anytime.
-                        </p>
+                        <h4>{t('myEcho.emptySavedTitle')}</h4>
+                        <p>{t('myEcho.emptySavedDesc')}</p>
                         <button type="button" className="profile-btn-secondary" onClick={onClose}>
-                          <span>Explore Sanctuary</span>
+                          <span>{t('myEcho.exploreSanctuary')}</span>
                         </button>
                       </div>
                     ) : (
@@ -752,7 +738,7 @@ export default function MyEchoModal({
                               )}
 
                               <div className="ig-tile-top">
-                                <span className="ig-tile-cat">{cat.label}</span>
+                                <span className="ig-tile-cat">{t(`categories.${bm.category}`, { defaultValue: cat.label })}</span>
                                 <button
                                   type="button"
                                   className="ig-tile-unsave-btn"
@@ -760,24 +746,24 @@ export default function MyEchoModal({
                                     e.stopPropagation();
                                     handleRemoveBookmark(bm.id);
                                   }}
-                                  title="Remove from Saved"
-                                  aria-label="Remove bookmark"
+                                  title={t('card.bookmarkRemove')}
+                                  aria-label={t('card.bookmarkRemove')}
                                 >
                                   <Bookmark size={13} fill="currentColor" />
                                 </button>
                               </div>
 
                               <div className="ig-tile-middle">
-                                <div className="ig-tile-recipient">{bm.name || 'Anonymous'}</div>
+                                <div className="ig-tile-recipient">{bm.name || t('common.anonymous')}</div>
                                 <p className="ig-tile-snippet">{bm.message}</p>
                               </div>
 
                               <div className="ig-tile-bottom">
                                 <div className="ig-tile-counts">
-                                  <span><Heart size={12} /> {bm.likes || 0}</span>
-                                  <span><MessageCircle size={12} /> {bm.commentsCount || 0}</span>
+                                  <span><Heart size={12} /> {formatNumber(bm.likes || 0, i18n.language)}</span>
+                                  <span><MessageCircle size={12} /> {formatNumber(bm.commentsCount || 0, i18n.language)}</span>
                                 </div>
-                                <span className="ig-tile-saved-ago">Saved {formatTimeAgo(bm.savedAt)}</span>
+                                <span className="ig-tile-saved-ago">{t('myEcho.savedAgo', { time: formatRelativeTime(bm.savedAt, i18n.language) })}</span>
                               </div>
                             </article>
                           );
@@ -795,12 +781,10 @@ export default function MyEchoModal({
                         <div className="sanctuary-empty-icon violet">
                           <MessageSquare size={26} />
                         </div>
-                        <h4>You haven&apos;t left a reflection yet</h4>
-                        <p>
-                          Your comforting words and replies to fellow strangers will be gathered quietly here.
-                        </p>
+                        <h4>{t('myEcho.emptyReflectionsTitle')}</h4>
+                        <p>{t('myEcho.emptyReflectionsDesc')}</p>
                         <button type="button" className="profile-btn-secondary" onClick={onClose}>
-                          <span>Read Community Echoes</span>
+                          <span>{t('myEcho.readCommunityEchoes')}</span>
                         </button>
                       </div>
                     ) : (
@@ -812,7 +796,7 @@ export default function MyEchoModal({
                               <div className="reflection-story-target">
                                 <CornerDownRight size={13} className="text-accent" />
                                 <span>
-                                  On whisper to <strong>{ref.echoRecipient}</strong> &middot; &ldquo;{ref.echoSnippet}&rdquo;
+                                  {t('myEcho.onWhisperTo')} <strong>{ref.echoRecipient}</strong> &middot; &ldquo;{ref.echoSnippet}&rdquo;
                                 </span>
                               </div>
 
@@ -832,13 +816,13 @@ export default function MyEchoModal({
                                 <div className="reflection-story-meta">
                                   <span className="reflection-date">
                                     <Clock size={11} />
-                                    {formatTimeAgo(ref.timestamp)}
+                                    {formatRelativeTime(ref.timestamp, i18n.language)}
                                   </span>
 
                                   {Number(ref.reactionsCount || 0) > 0 && (
-                                    <span className="reflection-rx-pill" title="Reactions received from strangers">
+                                    <span className="reflection-rx-pill" title={t('comments.heart')}>
                                       {rxEntries.slice(0, 3).map(([k]) => RX_EMOJI[k] || '❤️').join('')}
-                                      <span>{ref.reactionsCount}</span>
+                                      <span>{formatNumber(ref.reactionsCount, i18n.language)}</span>
                                     </span>
                                   )}
                                 </div>
@@ -853,15 +837,15 @@ export default function MyEchoModal({
                                     }}
                                   >
                                     <ExternalLink size={12} />
-                                    <span>Open Conversation</span>
+                                    <span>{t('myEcho.openConversation')}</span>
                                   </button>
 
                                   <button
                                     type="button"
                                     className="reflection-btn-del"
                                     onClick={() => setDeleteCommentConfirm(ref)}
-                                    title="Delete reflection"
-                                    aria-label="Delete reflection"
+                                    title={t('comments.deleteReflection')}
+                                    aria-label={t('comments.deleteReflection')}
                                   >
                                     <Trash2 size={13} />
                                   </button>
@@ -882,57 +866,54 @@ export default function MyEchoModal({
                     <div className="soul-story-card">
                       <div className="soul-section-heading">
                         <Sparkles size={16} className="text-accent" />
-                        <h3>The Story Behind This Soul</h3>
+                        <h3>{t('myEcho.storyHeading')}</h3>
                       </div>
 
                       <div className="soul-story-traits-grid">
                         <div className="soul-trait-box">
-                          <span className="trait-label">Current Mood</span>
-                          <span className="trait-value">{moodMeta.emoji} {moodMeta.id}</span>
-                          <span className="trait-sub">{moodMeta.desc}</span>
+                          <span className="trait-label">{t('myEcho.currentMood')}</span>
+                          <span className="trait-value">{moodMeta.emoji} {t(`moods.${moodMeta.id}.name`, { defaultValue: moodMeta.id })}</span>
+                          <span className="trait-sub">{t(`moods.${moodMeta.id}.desc`, { defaultValue: moodMeta.desc })}</span>
                         </div>
 
                         <div className="soul-trait-box">
-                          <span className="trait-label">Resonant Sanctuary Wall</span>
+                          <span className="trait-label">{t('myEcho.resonantWall')}</span>
                           <span className="trait-value">
-                            {topCatMeta ? topCatMeta.label : 'Undiscovered'}
+                            {topCatMeta ? t(`categories.${journey.topCategory.id}`, { defaultValue: topCatMeta.label }) : t('myEcho.undiscovered')}
                           </span>
                           <span className="trait-sub">
                             {topCatMeta
-                              ? `${journey.topCategory.count} whisper${journey.topCategory.count > 1 ? 's' : ''} released here`
-                              : 'Release an Echo to reveal your voice'}
+                              ? t('myEcho.whispersReleased', { count: journey.topCategory.count })
+                              : t('myEcho.revealVoice')}
                           </span>
                         </div>
 
                         <div className="soul-trait-box">
-                          <span className="trait-label">Total Echoes Released</span>
-                          <span className="trait-value">{stats.echoes}</span>
+                          <span className="trait-label">{t('myEcho.totalEchoesReleased')}</span>
+                          <span className="trait-value">{formatNumber(stats.echoes, i18n.language)}</span>
                           <span className="trait-sub">
                             {stats.connections > 0
-                              ? `${stats.connections} heartfelt connections felt`
-                              : 'Every word matters'}
+                              ? t('myEcho.heartfeltConnections', { count: stats.connections })
+                              : t('myEcho.everyWordMatters')}
                           </span>
                         </div>
 
                         <div className="soul-trait-box">
-                          <span className="trait-label">Quietly Here Since</span>
+                          <span className="trait-label">{t('myEcho.hereSince')}</span>
                           <span className="trait-value">
-                            {new Date(profile?.memberSince || Date.now()).toLocaleDateString('en-US', {
-                              month: 'short',
-                              year: 'numeric'
-                            })}
+                            {formatDateShort(profile?.memberSince || Date.now(), i18n.language)}
                           </span>
-                          <span className="trait-sub">Anonymous Sanctuary Soul</span>
+                          <span className="trait-sub">{t('myEcho.anonymousSoul')}</span>
                         </div>
                       </div>
 
                       <div className="soul-personal-quote-box">
-                        <span className="quote-eyebrow">Personal Anonymous Quote</span>
+                        <span className="quote-eyebrow">{t('myEcho.personalQuoteLabel')}</span>
                         {profile?.quote ? (
                           <p className="quote-featured">&ldquo;{profile.quote}&rdquo;</p>
                         ) : (
                           <button type="button" className="quote-add-prompt" onClick={() => setEditOpen(true)}>
-                            + Add a line that defines your quiet corner
+                            {t('myEcho.addQuotePrompt')}
                           </button>
                         )}
                       </div>
@@ -942,14 +923,12 @@ export default function MyEchoModal({
                     <div className="emotional-journey-card">
                       <div className="soul-section-heading">
                         <Calendar size={16} className="text-amber-400" />
-                        <h3>My Emotional Journey</h3>
+                        <h3>{t('myEcho.journeyHeading')}</h3>
                       </div>
 
                       {stats.echoes === 0 && stats.reflections === 0 ? (
                         <div className="journey-insufficient-empty">
-                          <p>
-                            Your emotional timeline begins with your first unspoken word or comforting reflection to a stranger.
-                          </p>
+                          <p>{t('myEcho.journeyEmpty')}</p>
                           <button
                             type="button"
                             className="profile-btn-accent"
@@ -959,23 +938,23 @@ export default function MyEchoModal({
                             }}
                           >
                             <Plus size={14} />
-                            <span>Begin Your Journey</span>
+                            <span>{t('myEcho.beginJourney')}</span>
                           </button>
                         </div>
                       ) : (
                         <>
                           <div className="journey-highlights-row">
                             <div className="journey-highlight-pill">
-                              <strong>{journey?.echoesThisMonth || 0}</strong>
-                              <span>Echoes this month</span>
+                              <strong>{formatNumber(journey?.echoesThisMonth || 0, i18n.language)}</strong>
+                              <span>{t('myEcho.echoesThisMonth')}</span>
                             </div>
                             <div className="journey-highlight-pill">
-                              <strong>{journey?.echoesThisWeek || 0}</strong>
-                              <span>Echoes this week</span>
+                              <strong>{formatNumber(journey?.echoesThisWeek || 0, i18n.language)}</strong>
+                              <span>{t('myEcho.echoesThisWeek')}</span>
                             </div>
                             <div className="journey-highlight-pill">
-                              <strong>{journey?.reflectionsThisWeek || 0}</strong>
-                              <span>Reflections this week</span>
+                              <strong>{formatNumber(journey?.reflectionsThisWeek || 0, i18n.language)}</strong>
+                              <span>{t('myEcho.reflectionsThisWeek')}</span>
                             </div>
                           </div>
 
@@ -983,14 +962,14 @@ export default function MyEchoModal({
                           {journey?.dailyActivity && (
                             <div className="journey-rhythm-block">
                               <div className="rhythm-header">
-                                <span>14-Day Quiet Presence</span>
-                                <span className="rhythm-sub">Echoes &amp; Reflections</span>
+                                <span>{t('myEcho.quietPresence14')}</span>
+                                <span className="rhythm-sub">{t('myEcho.echoesAndReflections')}</span>
                               </div>
                               <div className="rhythm-constellation">
                                 {journey.dailyActivity.map((day) => {
                                   const intensity = day.total > 0 ? Math.max(0.32, day.total / maxDailyCount) : 0;
                                   return (
-                                    <div key={day.date} className="rhythm-day-col" title={`${day.date}: ${day.echoes} Echoes, ${day.reflections} Reflections`}>
+                                    <div key={day.date} className="rhythm-day-col" title={`${day.date}: ${day.echoes} / ${day.reflections}`}>
                                       <div className="rhythm-bar-track">
                                         <div
                                           className={`rhythm-bar-fill ${day.total > 0 ? 'has-activity' : ''}`}
@@ -1011,7 +990,7 @@ export default function MyEchoModal({
                           {/* Chronological Echoes Timeline */}
                           {journey?.timelineEchoes?.length > 0 && (
                             <div className="journey-timeline-block">
-                              <h4 className="timeline-subhead">Chapters Released</h4>
+                              <h4 className="timeline-subhead">{t('myEcho.chaptersReleased')}</h4>
                               <div className="journey-timeline-list">
                                 {journey.timelineEchoes.map((item) => {
                                   const tPalette = getEchoTheme(item.themeId);
@@ -1033,8 +1012,8 @@ export default function MyEchoModal({
                                       <span className="timeline-dot" style={{ backgroundColor: tPalette.color }} />
                                       <div className="timeline-node-content">
                                         <div className="timeline-node-top">
-                                          <span className="timeline-cat" style={{ color: tPalette.color }}>{cMeta.label}</span>
-                                          <span className="timeline-date">{formatTimeAgo(item.timestamp)}</span>
+                                          <span className="timeline-cat" style={{ color: tPalette.color }}>{t(`categories.${item.category}`, { defaultValue: cMeta.label })}</span>
+                                          <span className="timeline-date">{formatRelativeTime(item.timestamp, i18n.language)}</span>
                                         </div>
                                         <p className="timeline-snippet">&ldquo;{item.snippet}{item.snippet.length >= 110 ? '...' : ''}&rdquo;</p>
                                       </div>
@@ -1055,7 +1034,7 @@ export default function MyEchoModal({
                               if (res.success) {
                                 setProfile((prev) => ({ ...prev, showAchievements: nextVisible }));
                                 if (Array.isArray(res.achievements)) setAchievements(res.achievements);
-                                onToast?.(nextVisible ? 'Soul Badges visible on public profile.' : 'Soul Badges hidden from public view.');
+                                onToast?.(nextVisible ? t('badges.toastVisible') : t('badges.toastHidden'));
                               }
                             }}
                             onToggleBadgeVisibility={async (badgeId, nextPublic) => {
@@ -1095,7 +1074,7 @@ export default function MyEchoModal({
                           onClick={() => setActivitySubTab('replies')}
                         >
                           <CornerDownRight size={13} />
-                          <span>Replies Received ({replies.length})</span>
+                          <span>{t('myEcho.repliesReceivedCount', { count: formatNumber(replies.length, i18n.language) })}</span>
                         </button>
                         <button
                           type="button"
@@ -1103,13 +1082,13 @@ export default function MyEchoModal({
                           onClick={() => setActivitySubTab('notifications')}
                         >
                           <Bell size={13} />
-                          <span>Notices ({notifications.length})</span>
+                          <span>{t('myEcho.noticesCount', { count: formatNumber(notifications.length, i18n.language) })}</span>
                         </button>
                       </div>
 
                       {stats.unreadNotifications > 0 && (
                         <button type="button" className="mark-read-text-btn" onClick={handleMarkAllRead}>
-                          Mark all read
+                          {t('myEcho.markAllRead')}
                         </button>
                       )}
                     </div>
@@ -1120,8 +1099,8 @@ export default function MyEchoModal({
                           <div className="sanctuary-empty-icon">
                             <CornerDownRight size={22} />
                           </div>
-                          <h4>Quiet replies</h4>
-                          <p>When a fellow stranger replies to your Echoes or comments, their words appear here.</p>
+                          <h4>{t('myEcho.emptyRepliesTitle')}</h4>
+                          <p>{t('myEcho.emptyRepliesDesc')}</p>
                         </div>
                       ) : (
                         <div className="activity-cards-list">
@@ -1130,13 +1109,13 @@ export default function MyEchoModal({
                               <div className="activity-item-top">
                                 <span className="activity-actor">
                                   {!rep.isRead && <span className="unread-dot-inline" />}
-                                  Stranger replied
+                                  {t('myEcho.strangerReplied')}
                                 </span>
-                                <span className="activity-time">{formatTimeAgo(rep.replyTime)}</span>
+                                <span className="activity-time">{formatRelativeTime(rep.replyTime, i18n.language)}</span>
                               </div>
                               <p className="activity-quote">&ldquo;{rep.replyText}&rdquo;</p>
                               <div className="activity-context-line">
-                                On whisper: <em>&ldquo;{rep.echoSnippet}...&rdquo;</em>
+                                {t('myEcho.onWhisper')} <em>&ldquo;{rep.echoSnippet}...&rdquo;</em>
                               </div>
                               <div className="activity-card-actions">
                                 <button
@@ -1148,7 +1127,7 @@ export default function MyEchoModal({
                                   }}
                                 >
                                   <MessageCircle size={12} />
-                                  <span>Open Conversation</span>
+                                  <span>{t('myEcho.openConversation')}</span>
                                 </button>
                               </div>
                             </div>
@@ -1160,8 +1139,8 @@ export default function MyEchoModal({
                         <div className="sanctuary-empty-icon">
                           <Bell size={22} />
                         </div>
-                        <h4>No sanctuary notices yet</h4>
-                        <p>Replies, emotional reactions, and safety notices will appear here.</p>
+                        <h4>{t('myEcho.emptyNoticesTitle')}</h4>
+                        <p>{t('myEcho.emptyNoticesDesc')}</p>
                       </div>
                     ) : (
                       <div className="activity-cards-list">
@@ -1204,12 +1183,12 @@ export default function MyEchoModal({
                             <div className="notif-body">
                               <p>
                                 {n.type === 'echo_reply'
-                                  ? `Stranger reflected: "${n.snippet}"`
+                                  ? t('myEcho.strangerReflectedSnippet', { snippet: n.snippet })
                                   : n.type === 'comment_reply'
-                                  ? `Stranger replied: "${n.snippet}"`
+                                  ? t('myEcho.strangerRepliedSnippet', { snippet: n.snippet })
                                   : n.snippet}
                               </p>
-                              <span>{formatTimeAgo(n.createdAt)}</span>
+                              <span>{formatRelativeTime(n.createdAt, i18n.language)}</span>
                             </div>
                             {!n.isRead && <span className="unread-dot-inline" />}
                           </div>
@@ -1301,8 +1280,8 @@ export default function MyEchoModal({
         {deleteCommentConfirm && (
           <div className="myecho-submodal-backdrop" onClick={() => !isDeletingComment && setDeleteCommentConfirm(null)}>
             <div className="moment-delete-card" onClick={(e) => e.stopPropagation()}>
-              <h4>Delete this reflection?</h4>
-              <p>This action cannot be undone. Your reflection will dissolve from the conversation.</p>
+              <h4>{t('comments.deleteModalTitle')}</h4>
+              <p>{t('comments.deleteModalDesc')}</p>
               <div className="moment-delete-actions">
                 <button
                   type="button"
@@ -1310,7 +1289,7 @@ export default function MyEchoModal({
                   onClick={() => setDeleteCommentConfirm(null)}
                   disabled={isDeletingComment}
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="button"
@@ -1318,7 +1297,7 @@ export default function MyEchoModal({
                   onClick={handleConfirmDeleteComment}
                   disabled={isDeletingComment}
                 >
-                  {isDeletingComment ? 'Removing...' : 'Delete'}
+                  {isDeletingComment ? t('common.deleting') : t('common.delete')}
                 </button>
               </div>
             </div>

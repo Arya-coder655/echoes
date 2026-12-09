@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 
 /**
  * Modern Minimal Pure Black Pull-to-Refresh Component
@@ -6,6 +7,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
  * circular progress SVG, clean white typography, and silky spring physics.
  */
 export default function PullToRefresh({ onRefresh, children }) {
+  const { t } = useTranslation();
   const [pullDistance, setPullDistance] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
@@ -172,12 +174,12 @@ export default function PullToRefresh({ onRefresh, children }) {
           <div className="pull-text-content">
             <span className="pull-status-label">
               {isSuccess 
-                ? 'Sanctuary refreshed' 
+                ? t('system.refreshing') 
                 : isRefreshing 
-                  ? 'Refreshing sanctuary...' 
+                  ? t('system.refreshing') 
                   : pullDistance >= THRESHOLD 
-                    ? 'Release to refresh' 
-                    : 'Pull to refresh'}
+                    ? t('system.releaseToRefresh') 
+                    : t('system.pullToRefresh')}
             </span>
           </div>
         </div>

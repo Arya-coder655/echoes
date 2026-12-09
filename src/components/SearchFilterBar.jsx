@@ -1,6 +1,8 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { Search, X, ArrowUpDown } from 'lucide-react';
 import { CATEGORIES } from '../data/initialEchoes';
+import { formatNumber } from '../utils/formatters';
 
 function SearchFilterBar({
   searchQuery,
@@ -11,6 +13,7 @@ function SearchFilterBar({
   onSortChange,
   categoryCounts
 }) {
+  const { t, i18n } = useTranslation();
   return (
     <div className="search-filter-wrapper">
       <div className="search-box-container">
@@ -19,14 +22,14 @@ function SearchFilterBar({
           type="text"
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Search by keywords, recipient name, or #ECHO ID..."
+          placeholder={t('feed.searchPlaceholder')}
           className="search-input-field"
         />
         {searchQuery && (
           <button 
             className="search-clear-btn" 
             onClick={() => onSearchChange('')}
-            aria-label="Clear search"
+            aria-label={t('common.clearSearch')}
           >
             <X size={16} />
           </button>
@@ -45,8 +48,8 @@ function SearchFilterBar({
                 onClick={() => onSelectCategory(cat.id)}
                 className={`category-chip ${isSelected ? 'selected' : ''}`}
               >
-                <span>{cat.label}</span>
-                <span className="chip-count">{count}</span>
+                <span>{t(`categories.${cat.id}`, { defaultValue: cat.label })}</span>
+                <span className="chip-count">{formatNumber(count, i18n.language)}</span>
               </button>
             );
           })}
@@ -60,10 +63,10 @@ function SearchFilterBar({
             onChange={(e) => onSortChange(e.target.value)}
             className="sort-dropdown"
           >
-            <option value="newest">Newest First</option>
-            <option value="most-felt">Most Felt (Hearts)</option>
-            <option value="most-shared">Most Resonated (Shares)</option>
-            <option value="most-discussed">Most Discussed (Replies)</option>
+            <option value="newest">{t('feed.sortNewest')}</option>
+            <option value="most-felt">{t('feed.sortMostFelt')}</option>
+            <option value="most-shared">{t('feed.sortMostShared')}</option>
+            <option value="most-discussed">{t('feed.sortMostDiscussed')}</option>
           </select>
         </div>
       </div>

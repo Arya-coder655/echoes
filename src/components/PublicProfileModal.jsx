@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   X,
   Grid,
@@ -22,6 +23,7 @@ import { EchoMomentViewerModal } from './EchoMomentModal';
 import SafetyReportModal from './SafetyReportModal';
 import SoulAchievementsSection from './SoulAchievementsSection';
 import { ProfileHeroSkeleton } from './SoulSkeletons';
+import { formatRelativeTime, formatNumber, formatDateShort } from '../utils/formatters';
 import {
   fetchPublicProfile,
   buildPublicProfileUrl,
@@ -29,19 +31,6 @@ import {
   muteUserInDb
 } from '../utils/api';
 import { CATEGORIES, THEME_PALETTES } from '../data/initialEchoes';
-
-function formatTimeAgo(timestamp) {
-  if (!timestamp) return '';
-  const seconds = Math.floor((Date.now() - Number(timestamp)) / 1000);
-  if (seconds < 60) return 'Just now';
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days}d ago`;
-  return new Date(timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-}
 
 export default function PublicProfileModal({
   username,
@@ -51,6 +40,7 @@ export default function PublicProfileModal({
   onSelectEcho,
   onToast
 }) {
+  const { t, i18n } = useTranslation();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('echoes'); // 'echoes' | 'story'
@@ -82,12 +72,12 @@ export default function PublicProfileModal({
     const url = buildPublicProfileUrl(username);
     navigator.clipboard.writeText(url);
     setCopiedLink(true);
-    onToast?.('Profile link copied!');
+    onToast?.(t('profileShare.toastLinkCopied'));
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
   const getCategoryMeta = (catId) => CATEGORIES.find((c) => c.id === catId) || { label: catId || 'Sanctuary' };
-  const getEchoTheme = (themeId) => THEME_PALETTES.find((t) => t.id === themeId) || THEME_PALETTES[0];
+  const getEchoTheme = (themeId) => THEME_PALETTES.find((th) => th.id === themeId) || THEME_PALETTES[0];
 
   const profile = data?.profile;
   const stats = data?.stats;
@@ -98,15 +88,15 @@ export default function PublicProfileModal({
   const topCatMeta = journey?.topCategory ? getCategoryMeta(journey.topCategory.id) : null;
 
   return (
-    <div className="composer-modal-backdrop myecho-profile-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label={`Public profile @${username}`}>
+    <div className="composer-modal-backdrop myecho-profile-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label={`@${username}`}>
       <div className="myecho-profile-shell public-profile-shell" onClick={(e) => e.stopPropagation()}>
         <header className="myecho-topbar">
           <div className="myecho-topbar-left">
-            <button type="button" className="myecho-topbar-icon-btn" onClick={onClose} title="Back to Sanctuary" aria-label="Back">
+            <button type="button" className="myecho-topbar-icon-btn" onClick={onClose} title={t('common.back')} aria-label={t('common.back')}>
               <ArrowLeft size={18} />
             </button>
             <span className="myecho-topbar-handle">@{String(username).replace(/^@+/, '')}</span>
-            <span className="myecho-public-badge">Soul Sanctuary</span>
+            <span className="myecho-public-badge">{t('publicProfile.sanctuaryBadge')}</span>
           </div>
 
           <div className="myecho-topbar-actions">
@@ -116,8 +106,8 @@ export default function PublicProfileModal({
                   type="button"
                   className="myecho-topbar-icon-btn"
                   onClick={() => setSafetyMenuOpen((o) => !o)}
-                  title="Safety and moderation options"
-                  aria-label="Profile options"
+                  title={t('card.more')}
+                  aria-label={t('card.more')}
                 >
                   <MoreHorizontal size={17} />
                 </button>
@@ -129,16 +119,16 @@ export default function PublicProfileModal({
                         setSafetyMenuOpen(false);
                         const res = await muteUserInDb('profile', username);
                         if (res.success) {
-                          onToast?.(`@${String(username).replace(/^@+/, '')} muted.`);
+                          onToast?.(t('card.toastMuted'));
                           window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
                           loadPublic();
                         } else {
-                          onToast?.(res.error || 'Could not mute soul.');
+                          onToast?.(res.error || t('common.errorGeneric'));
                         }
                       }}
                     >
                       <VolumeX size={14} />
-                      <span>{data?.viewerMuted ? 'Muted' : 'Mute Soul'}</span>
+                      <span>{data?.viewerMuted ? t('publicProfile.muted') : t('publicProfile.muteSoul')}</span>
                     </button>
                     <button
                       type="button"
@@ -147,16 +137,16 @@ export default function PublicProfileModal({
                         setSafetyMenuOpen(false);
                         const res = await blockUserInDb('profile', username);
                         if (res.success) {
-                          onToast?.('Soul blocked safely.');
+                          onToast?.(t('card.toastBlocked'));
                           window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
                           loadPublic();
                         } else {
-                          onToast?.(res.error || 'Could not block soul.');
+                          onToast?.(res.error || t('common.errorGeneric'));
                         }
                       }}
                     >
                       <ShieldBan size={14} />
-                      <span>Block Soul</span>
+                      <span>{t('publicProfile.blockSoul')}</span>
                     </button>
                     <button
                       type="button"
@@ -166,7 +156,7 @@ export default function PublicProfileModal({
                       }}
                     >
                       <Flag size={14} />
-                      <span>Report Profile</span>
+                      <span>{t('publicProfile.reportProfile')}</span>
                     </button>
                   </div>
                 )}
@@ -176,12 +166,12 @@ export default function PublicProfileModal({
               type="button"
               className="myecho-topbar-icon-btn"
               onClick={handleCopyProfileLink}
-              title="Copy profile link"
-              aria-label="Share profile link"
+              title={t('profileShare.copyLink')}
+              aria-label={t('profileShare.copyLink')}
             >
               {copiedLink ? <Check size={17} className="text-emerald-400" /> : <Share2 size={17} />}
             </button>
-            <button type="button" className="myecho-topbar-icon-btn close-x" onClick={onClose} aria-label="Close">
+            <button type="button" className="myecho-topbar-icon-btn close-x" onClick={onClose} aria-label={t('common.close')}>
               <X size={20} />
             </button>
           </div>
@@ -195,10 +185,10 @@ export default function PublicProfileModal({
               <div className="sanctuary-empty-icon">
                 <Sparkles size={26} />
               </div>
-              <h4>No wandering soul found at @{String(username).replace(/^@+/, '')}</h4>
-              <p>This handle may have changed or returned to silence.</p>
+              <h4>{t('publicProfile.notFoundTitle', { handle: String(username).replace(/^@+/, '') })}</h4>
+              <p>{t('publicProfile.notFoundDesc')}</p>
               <button type="button" className="profile-btn-accent" onClick={onClose}>
-                Explore All Echoes
+                {t('publicProfile.exploreAll')}
               </button>
             </div>
           ) : data.restricted ? (
@@ -215,17 +205,17 @@ export default function PublicProfileModal({
                 <Lock size={22} className="text-amber-400" />
                 <h4>
                   {data.reason === 'sharing_disabled'
-                    ? 'Profile Sharing Paused'
-                    : 'This Soul Rests in a Private Sanctuary'}
+                    ? t('publicProfile.sharingPausedTitle')
+                    : t('publicProfile.privateTitle')}
                 </h4>
                 <p>
                   {data.reason === 'sharing_disabled'
-                    ? 'This anonymous soul has chosen not to share their public profile link at the moment.'
-                    : 'This profile is set to Private. Their whispers and reflections remain safely hidden.'}
+                    ? t('publicProfile.sharingPausedDesc')
+                    : t('publicProfile.privateDesc')}
                 </p>
               </div>
               <button type="button" className="profile-btn-secondary" onClick={onClose}>
-                Return to Sanctuary Feed
+                {t('publicProfile.returnFeed')}
               </button>
             </div>
           ) : (
@@ -249,7 +239,7 @@ export default function PublicProfileModal({
                       <h2 className="myecho-display-name">{profile.displayName}</h2>
                       <span className="myecho-mood-pill">
                         <span>{moodMeta.emoji}</span>
-                        <span>{moodMeta.id}</span>
+                        <span>{t(`moods.${moodMeta.id}.name`, { defaultValue: moodMeta.id })}</span>
                       </span>
                     </div>
 
@@ -257,18 +247,18 @@ export default function PublicProfileModal({
 
                     <div className="myecho-stats-row">
                       <button type="button" className={`myecho-stat-btn ${activeTab === 'echoes' ? 'active' : ''}`} onClick={() => setActiveTab('echoes')}>
-                        <strong>{stats?.echoes || 0}</strong>
-                        <span>Echoes</span>
+                        <strong>{formatNumber(stats?.echoes || 0, i18n.language)}</strong>
+                        <span>{t('myEcho.statEchoes')}</span>
                       </button>
                       <div className="myecho-stat-divider" />
                       <div className="myecho-stat-btn static">
-                        <strong>{stats?.reflections || 0}</strong>
-                        <span>Reflections</span>
+                        <strong>{formatNumber(stats?.reflections || 0, i18n.language)}</strong>
+                        <span>{t('myEcho.statReflections')}</span>
                       </div>
                       <div className="myecho-stat-divider" />
                       <div className="myecho-stat-btn static">
-                        <strong>{stats?.connections || 0}</strong>
-                        <span>Connections</span>
+                        <strong>{formatNumber(stats?.connections || 0, i18n.language)}</strong>
+                        <span>{t('myEcho.statConnections')}</span>
                       </div>
                     </div>
                   </div>
@@ -282,7 +272,7 @@ export default function PublicProfileModal({
 
               {/* Public Active Moments */}
               {moments.length > 0 && (
-                <section className="echo-moments-strip" aria-label="Public Echo Moments">
+                <section className="echo-moments-strip" aria-label={t('settings.publicMoments')}>
                   <div className="moments-scroll-track">
                     {moments.map((m, idx) => {
                       const mTheme = getThemeObj(m.gradientId);
@@ -298,7 +288,7 @@ export default function PublicProfileModal({
                               <span className="moment-bubble-emoji">{m.moodIcon}</span>
                             </div>
                           </div>
-                          <span className="moment-bubble-label">{m.momentType}</span>
+                          <span className="moment-bubble-label">{t(`moments.types.${m.momentType}`, { defaultValue: m.momentType })}</span>
                         </button>
                       );
                     })}
@@ -314,7 +304,7 @@ export default function PublicProfileModal({
                   onClick={() => setActiveTab('echoes')}
                 >
                   <Grid size={16} />
-                  <span>Echoes</span>
+                  <span>{t('myEcho.statEchoes')}</span>
                 </button>
                 <button
                   type="button"
@@ -322,7 +312,7 @@ export default function PublicProfileModal({
                   onClick={() => setActiveTab('story')}
                 >
                   <Compass size={16} />
-                  <span>Soul Story</span>
+                  <span>{t('myEcho.tabStory')}</span>
                 </button>
               </nav>
 
@@ -330,8 +320,8 @@ export default function PublicProfileModal({
                 {activeTab === 'echoes' ? (
                   echoes.length === 0 ? (
                     <div className="sanctuary-empty-state compact">
-                      <h4>No public Echoes released yet</h4>
-                      <p>When {profile.displayName} whispers into the sanctuary, their words will rest here.</p>
+                      <h4>{t('myEcho.emptyEchoesTitle')}</h4>
+                      <p>{t('myEcho.emptyEchoesDesc')}</p>
                     </div>
                   ) : (
                     <div className="ig-echo-grid">
@@ -359,19 +349,19 @@ export default function PublicProfileModal({
                             )}
 
                             <div className="ig-tile-top">
-                              <span className="ig-tile-cat">{cat.label}</span>
-                              <span className="ig-tile-date">{formatTimeAgo(post.timestamp)}</span>
+                              <span className="ig-tile-cat">{t(`categories.${post.category}`, { defaultValue: cat.label })}</span>
+                              <span className="ig-tile-date">{formatRelativeTime(post.timestamp, i18n.language)}</span>
                             </div>
 
                             <div className="ig-tile-middle">
-                              <div className="ig-tile-recipient">{post.name || 'To: The Universe'}</div>
+                              <div className="ig-tile-recipient">{post.name || t('composer.defaultRecipient')}</div>
                               <p className="ig-tile-snippet">{post.message}</p>
                             </div>
 
                             <div className="ig-tile-bottom">
                               <div className="ig-tile-counts">
-                                <span><Heart size={12} /> {post.likes || 0}</span>
-                                <span><MessageCircle size={12} /> {post.commentsCount || 0}</span>
+                                <span><Heart size={12} /> {formatNumber(post.likes || 0, i18n.language)}</span>
+                                <span><MessageCircle size={12} /> {formatNumber(post.commentsCount || 0, i18n.language)}</span>
                               </div>
                             </div>
                           </article>
@@ -384,30 +374,27 @@ export default function PublicProfileModal({
                     <div className="soul-story-card">
                       <div className="soul-section-heading">
                         <Sparkles size={16} className="text-accent" />
-                        <h3>The Story Behind {profile.displayName}</h3>
+                        <h3>{t('myEcho.storyHeading')}</h3>
                       </div>
 
                       <div className="soul-story-traits-grid">
                         <div className="soul-trait-box">
-                          <span className="trait-label">Current Mood</span>
-                          <span className="trait-value">{moodMeta.emoji} {moodMeta.id}</span>
-                          <span className="trait-sub">{moodMeta.desc}</span>
+                          <span className="trait-label">{t('myEcho.currentMood')}</span>
+                          <span className="trait-value">{moodMeta.emoji} {t(`moods.${moodMeta.id}.name`, { defaultValue: moodMeta.id })}</span>
+                          <span className="trait-sub">{t(`moods.${moodMeta.id}.desc`, { defaultValue: moodMeta.desc })}</span>
                         </div>
                         <div className="soul-trait-box">
-                          <span className="trait-label">Resonant Sanctuary Wall</span>
-                          <span className="trait-value">{topCatMeta ? topCatMeta.label : 'Undiscovered'}</span>
+                          <span className="trait-label">{t('myEcho.resonantWall')}</span>
+                          <span className="trait-value">{topCatMeta ? t(`categories.${journey.topCategory.id}`, { defaultValue: topCatMeta.label }) : t('myEcho.undiscovered')}</span>
                         </div>
                         <div className="soul-trait-box">
-                          <span className="trait-label">Echoes This Month</span>
-                          <span className="trait-value">{journey?.echoesThisMonth || 0}</span>
+                          <span className="trait-label">{t('myEcho.echoesThisMonth')}</span>
+                          <span className="trait-value">{formatNumber(journey?.echoesThisMonth || 0, i18n.language)}</span>
                         </div>
                         <div className="soul-trait-box">
-                          <span className="trait-label">Sanctuary Soul Since</span>
+                          <span className="trait-label">{t('myEcho.hereSince')}</span>
                           <span className="trait-value">
-                            {new Date(profile.memberSince || Date.now()).toLocaleDateString('en-US', {
-                              month: 'short',
-                              year: 'numeric'
-                            })}
+                            {formatDateShort(profile.memberSince || Date.now(), i18n.language)}
                           </span>
                         </div>
                       </div>
@@ -417,7 +404,7 @@ export default function PublicProfileModal({
                       <div className="emotional-journey-card">
                         <div className="soul-section-heading">
                           <Calendar size={16} className="text-amber-400" />
-                          <h3>Recent Chapters</h3>
+                          <h3>{t('myEcho.chaptersReleased')}</h3>
                         </div>
                         <div className="journey-timeline-list">
                           {journey.timelineEchoes.map((item) => {
@@ -435,8 +422,8 @@ export default function PublicProfileModal({
                                 <span className="timeline-dot" style={{ backgroundColor: tPalette.color }} />
                                 <div className="timeline-node-content">
                                   <div className="timeline-node-top">
-                                    <span className="timeline-cat" style={{ color: tPalette.color }}>{cMeta.label}</span>
-                                    <span className="timeline-date">{formatTimeAgo(item.timestamp)}</span>
+                                    <span className="timeline-cat" style={{ color: tPalette.color }}>{t(`categories.${item.category}`, { defaultValue: cMeta.label })}</span>
+                                    <span className="timeline-date">{formatRelativeTime(item.timestamp, i18n.language)}</span>
                                   </div>
                                   <p className="timeline-snippet">&ldquo;{item.snippet}&rdquo;</p>
                                 </div>

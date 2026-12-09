@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Award, Eye, EyeOff, Lock, Sparkles } from 'lucide-react';
+import { formatDateShort, formatNumber } from '../utils/formatters';
 
 function BadgeArt({ badgeId, unlocked }) {
   const stroke = unlocked ? 'url(#badgeGlowGrad)' : 'rgba(156,163,175,0.45)';
@@ -74,6 +76,7 @@ export default function SoulAchievementsSection({
   onToggleGlobalVisibility,
   onToggleBadgeVisibility
 }) {
+  const { t, i18n } = useTranslation();
   const [updatingId, setUpdatingId] = useState(null);
 
   const unlockedCount = achievements.filter((a) => a.unlocked).length;
@@ -104,18 +107,20 @@ export default function SoulAchievementsSection({
   }
 
   return (
-    <section className="soul-badges-section" aria-label="Soul Badges and Achievements">
+    <section className="soul-badges-section" aria-label={t('badges.title')}>
       <div className="soul-badges-header">
         <div>
           <h4>
             <Award size={16} />
-            <span>Soul Badges</span>
-            <span className="soul-badges-count">{unlockedCount}/{achievements.length || 9}</span>
+            <span>{t('badges.title')}</span>
+            <span className="soul-badges-count">
+              {formatNumber(unlockedCount, i18n.language)}/{formatNumber(achievements.length || 9, i18n.language)}
+            </span>
           </h4>
           <p className="soul-badges-subtitle">
             {isOwner
-              ? 'Earned organically from real whispers, reflections, moments, and genuine connections.'
-              : 'Milestones shared quietly from their Echoes journey.'}
+              ? t('badges.subtitleOwner')
+              : t('badges.subtitleVisitor')}
           </p>
         </div>
 
@@ -125,10 +130,10 @@ export default function SoulAchievementsSection({
             className={`soul-badges-vis-btn ${showAchievements ? 'active' : ''}`}
             onClick={handleGlobalToggle}
             disabled={updatingId === 'global'}
-            title="Show or hide badges on your public profile"
+            title={showAchievements ? t('badges.showAllPublic') : t('badges.hideAllPublic')}
           >
             {showAchievements ? <Eye size={14} /> : <EyeOff size={14} />}
-            <span>{showAchievements ? 'Shown on Public Profile' : 'Hidden from Public'}</span>
+            <span>{showAchievements ? t('badges.showAllPublic') : t('badges.hideAllPublic')}</span>
           </button>
         )}
       </div>
@@ -136,11 +141,13 @@ export default function SoulAchievementsSection({
       <div className="soul-badges-grid">
         {visibleBadges.map((badge) => {
           const pct = Math.min(100, Math.round(((badge.progress || 0) / Math.max(1, badge.target || 1)) * 100));
+          const title = t(`badges.items.${badge.id}.title`, { defaultValue: badge.title });
+          const desc = t(`badges.items.${badge.id}.desc`, { defaultValue: badge.description });
           return (
             <div
               key={badge.id}
               className={`soul-badge-card ${badge.unlocked ? 'unlocked' : 'locked'}`}
-              title={badge.description}
+              title={desc}
             >
               <div className="soul-badge-art-wrap">
                 <BadgeArt badgeId={badge.id} unlocked={badge.unlocked} />
@@ -153,15 +160,17 @@ export default function SoulAchievementsSection({
 
               <div className="soul-badge-body">
                 <div className="soul-badge-title-row">
-                  <span className="soul-badge-name">{badge.title}</span>
+                  <span className="soul-badge-name">{title}</span>
                   {badge.unlocked && <Sparkles size={12} className="soul-badge-sparkle" />}
                 </div>
-                <p className="soul-badge-desc">{badge.description}</p>
+                <p className="soul-badge-desc">{desc}</p>
 
                 {badge.unlocked ? (
                   <div className="soul-badge-meta-row">
                     <span className="soul-badge-date">
-                      Unlocked {badge.unlockedAt ? new Date(badge.unlockedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''}
+                      {t('badges.unlockedOn', {
+                        date: badge.unlockedAt ? formatDateShort(badge.unlockedAt, i18n.language) : ''
+                      })}
                     </span>
                     {isOwner && (
                       <button
@@ -169,7 +178,7 @@ export default function SoulAchievementsSection({
                         className="soul-badge-eye-btn"
                         onClick={() => handleBadgeToggle(badge)}
                         disabled={updatingId === badge.id}
-                        title={badge.isPublic ? 'Hide this badge publicly' : 'Show this badge publicly'}
+                        title={badge.isPublic ? t('badges.hideAllPublic') : t('badges.showAllPublic')}
                       >
                         {badge.isPublic ? <Eye size={12} /> : <EyeOff size={12} />}
                       </button>
@@ -181,7 +190,7 @@ export default function SoulAchievementsSection({
                       <span style={{ width: `${pct}%` }} />
                     </div>
                     <span className="soul-badge-progress-label">
-                      {badge.progress || 0}/{badge.target || 1}
+                      {formatNumber(badge.progress || 0, i18n.language)}/{formatNumber(badge.target || 1, i18n.language)}
                     </span>
                   </div>
                 )}

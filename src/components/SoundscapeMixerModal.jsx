@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { 
   X, 
   Volume2, 
@@ -14,8 +15,10 @@ import {
   Moon 
 } from 'lucide-react';
 import { soundscape } from '../utils/audio';
+import { formatNumber } from '../utils/formatters';
 
 export default function SoundscapeMixerModal({ isOpen, onClose }) {
+  const { t, i18n } = useTranslation();
   const [engineState, setEngineState] = useState({
     isPlaying: soundscape.isPlaying,
     tracks: { ...soundscape.tracks },
@@ -76,11 +79,11 @@ export default function SoundscapeMixerModal({ isOpen, onClose }) {
               <CloudRain size={20} className="text-accent" />
             </div>
             <div>
-              <h2 className="mixer-title">The Rain Sanctuary</h2>
-              <span className="mixer-subtitle">Real recorded soundscapes for deep focus & sleep</span>
+              <h2 className="mixer-title">{t('soundscape.title')}</h2>
+              <span className="mixer-subtitle">{t('soundscape.subtitle')}</span>
             </div>
           </div>
-          <button className="mixer-close-btn" onClick={onClose} aria-label="Close mixer">
+          <button className="mixer-close-btn" onClick={onClose} aria-label={t('common.close')}>
             <X size={20} />
           </button>
         </div>
@@ -94,19 +97,19 @@ export default function SoundscapeMixerModal({ isOpen, onClose }) {
             {engineState.isPlaying ? (
               <>
                 <Pause size={18} />
-                <span>Pause Sanctuary</span>
+                <span>{t('soundscape.pause')}</span>
               </>
             ) : (
               <>
                 <Play size={18} />
-                <span>Start Rain & Ambience</span>
+                <span>{t('soundscape.start')}</span>
               </>
             )}
           </button>
 
-          <div className="session-pill" title="Time spent resting here">
+          <div className="session-pill" title={t('soundscape.restingFor', { time: sessionTime })}>
             <Moon size={14} className="text-amber-400" />
-            <span>Resting for {sessionTime}</span>
+            <span>{t('soundscape.restingFor', { time: sessionTime })}</span>
           </div>
         </div>
 
@@ -117,10 +120,10 @@ export default function SoundscapeMixerModal({ isOpen, onClose }) {
             <div className="track-header">
               <div className="track-name-row">
                 <CloudRain size={16} className="text-sky-400" />
-                <span className="track-title">Real Recorded Rain</span>
+                <span className="track-title">{t('soundscape.rain')}</span>
               </div>
               <span className="volume-pct">
-                {Math.round((engineState.tracks.rain?.volume || 0) * 100)}%
+                {formatNumber(Math.round((engineState.tracks.rain?.volume || 0) * 100), i18n.language)}%
               </span>
             </div>
             <input
@@ -139,10 +142,10 @@ export default function SoundscapeMixerModal({ isOpen, onClose }) {
             <div className="track-header">
               <div className="track-name-row">
                 <Zap size={16} className="text-amber-400" />
-                <span className="track-title">Distant Thunder</span>
+                <span className="track-title">{t('soundscape.thunder')}</span>
               </div>
               <span className="volume-pct">
-                {Math.round((engineState.tracks.thunder?.volume || 0) * 100)}%
+                {formatNumber(Math.round((engineState.tracks.thunder?.volume || 0) * 100), i18n.language)}%
               </span>
             </div>
             <input
@@ -161,10 +164,10 @@ export default function SoundscapeMixerModal({ isOpen, onClose }) {
             <div className="track-header">
               <div className="track-name-row">
                 <Flame size={16} className="text-rose-400" />
-                <span className="track-title">Hearth Fireplace</span>
+                <span className="track-title">{t('soundscape.fireplace')}</span>
               </div>
               <span className="volume-pct">
-                {Math.round((engineState.tracks.fire?.volume || 0) * 100)}%
+                {formatNumber(Math.round((engineState.tracks.fire?.volume || 0) * 100), i18n.language)}%
               </span>
             </div>
             <input
@@ -183,10 +186,10 @@ export default function SoundscapeMixerModal({ isOpen, onClose }) {
             <div className="track-header">
               <div className="track-name-row">
                 <Music size={16} className="text-indigo-400" />
-                <span className="track-title">Meditative Chords</span>
+                <span className="track-title">{t('soundscape.chimes')}</span>
               </div>
               <span className="volume-pct">
-                {Math.round((engineState.tracks.chords?.volume || 0) * 100)}%
+                {formatNumber(Math.round((engineState.tracks.chords?.volume || 0) * 100), i18n.language)}%
               </span>
             </div>
             <input
@@ -205,32 +208,32 @@ export default function SoundscapeMixerModal({ isOpen, onClose }) {
         <div className="mixer-section">
           <label className="mixer-section-label">
             <Sparkles size={14} className="text-accent" />
-            <span>Atmospheric Presets</span>
+            <span>{t('soundscape.presets')}</span>
           </label>
           <div className="preset-buttons-grid">
             <button 
               onClick={() => handleSelectPreset('pure-rain')}
               className="preset-btn"
             >
-              🌧️ Pure Window Rain
+              🌧️ {t('soundscape.rain')}
             </button>
             <button 
               onClick={() => handleSelectPreset('midnight-storm')}
               className="preset-btn"
             >
-              ⚡ Thunderstorm
+              ⚡ {t('soundscape.thunder')}
             </button>
             <button 
               onClick={() => handleSelectPreset('cozy-fireplace')}
               className="preset-btn"
             >
-              🔥 Fireside Rain
+              🔥 {t('soundscape.fireplace')}
             </button>
             <button 
               onClick={() => handleSelectPreset('melancholy-piano')}
               className="preset-btn"
             >
-              🎹 Melancholy Night
+              🎹 {t('soundscape.chimes')}
             </button>
           </div>
         </div>
@@ -239,7 +242,7 @@ export default function SoundscapeMixerModal({ isOpen, onClose }) {
         <div className="mixer-section">
           <label className="mixer-section-label">
             <Clock size={14} className="text-accent" />
-            <span>Sleep / Focus Timer</span>
+            <span>{t('soundscape.timer')}</span>
           </label>
           <div className="timer-buttons-row">
             {[null, 15, 30, 60, 120].map((mins) => {
@@ -250,7 +253,7 @@ export default function SoundscapeMixerModal({ isOpen, onClose }) {
                   onClick={() => handleSelectTimer(mins)}
                   className={`timer-pill ${isActive ? 'active' : ''}`}
                 >
-                  {mins ? `${mins}m` : 'Endless Night'}
+                  {mins ? `${formatNumber(mins, i18n.language)}m` : '∞'}
                 </button>
               );
             })}

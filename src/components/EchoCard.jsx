@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Heart,
   MessageCircle,
@@ -20,6 +21,7 @@ import {
   X
 } from 'lucide-react';
 import { THEME_PALETTES } from '../data/initialEchoes';
+import { formatRelativeTime, formatNumber, formatDateTime } from '../utils/formatters';
 import {
   blockUserInDb,
   muteUserInDb,
@@ -28,19 +30,6 @@ import {
 } from '../utils/api';
 
 const MESSAGE_PREVIEW_LIMIT = 260;
-
-function formatRelativeTime(timestamp) {
-  if (!timestamp) return 'Just now';
-  const diffSec = Math.floor((Date.now() - timestamp) / 1000);
-  if (diffSec < 60) return 'Just now';
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHour = Math.floor(diffMin / 60);
-  if (diffHour < 24) return `${diffHour}h ago`;
-  const diffDays = Math.floor(diffHour / 24);
-  if (diffDays < 30) return `${diffDays}d ago`;
-  return new Date(timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-}
 
 function getInitialConnState(echo) {
   const status =
@@ -64,6 +53,7 @@ function EchoCard({
   onToggleBookmark,
   onToast
 }) {
+  const { t, i18n } = useTranslation();
   const [copiedQuote, setCopiedQuote] = useState(false);
   const [imageModalOpen, setImageModalOpen] = useState(false);
   const [heartAnim, setHeartAnim] = useState(false);
@@ -94,10 +84,10 @@ function EchoCard({
   };
 
   const handleCopyQuote = () => {
-    const textToCopy = `"${echo.message}" ${echo.name ? `— ${echo.name}` : ''} (#${echo.id} via Echoes of the Heart)`;
+    const textToCopy = `"${echo.message}" ${echo.name ? `— ${echo.name}` : ''} (#${echo.id} via ${t('brand.fullName')})`;
     navigator.clipboard.writeText(textToCopy);
     setCopiedQuote(true);
-    onToast('Quote copied to clipboard!');
+    onToast(t('card.toastQuoteCopied'));
     setTimeout(() => setCopiedQuote(false), 2000);
   };
 
@@ -110,7 +100,7 @@ function EchoCard({
         setConnState({ status: 'pending_sent', requestId: res.requestId || null, token: null });
         setConnectBoxOpen(false);
         setConnectNote('');
-        onToast?.('Soul Connection request sent anonymously.');
+        onToast?.(t('card.toastConnectSent'));
         window.dispatchEvent(new CustomEvent('echoes:connections-updated'));
       } else {
         if (res.status === 409) {
@@ -121,7 +111,7 @@ function EchoCard({
         } else if (res.status === 403 || res.status === 429) {
           setConnState({ status: 'unavailable', requestId: null, token: null });
         }
-        onToast?.(res.error || 'Could not send connection request.');
+        onToast?.(res.error || t('common.errorGeneric'));
       }
     } finally {
       setConnActionLoading(false);
@@ -136,14 +126,14 @@ function EchoCard({
       if (res.success) {
         if (decision === 'accept') {
           setConnState({ status: 'connected', requestId: null, token: res.connectionToken || null });
-          onToast?.('Soul Connection accepted! Tap Connected to chat.');
+          onToast?.(t('card.toastConnectAccepted'));
         } else {
           setConnState({ status: 'unavailable', requestId: null, token: null });
-          onToast?.('Connection request declined.');
+          onToast?.(t('card.toastConnectDeclined'));
         }
         window.dispatchEvent(new CustomEvent('echoes:connections-updated'));
       } else {
-        onToast?.(res.error || 'Could not respond to connection request.');
+        onToast?.(res.error || t('common.errorGeneric'));
       }
     } finally {
       setConnActionLoading(false);
@@ -151,17 +141,8 @@ function EchoCard({
   };
 
   const getCategoryTitle = (cat) => {
-    switch (cat) {
-      case 'regret': return 'Regret Wall';
-      case 'unsent': return 'Unsent Letters';
-      case 'midnight-thoughts': return 'Midnight Thoughts';
-      case 'healing-corner': return 'Healing Corner';
-      case 'random-chaos': return 'Random Chaos';
-      case 'last-words': return 'Last Words';
-      case 'love-notes': return 'Love Notes';
-      case 'themed': return 'Themed Reflection';
-      default: return 'Echo';
-    }
+    if (cat === 'last-words') return t('categories.lastWordsShort');
+    return t(`categories.${cat}`, { defaultValue: t('categories.defaultEcho') });
   };
 
   return (
@@ -189,16 +170,16 @@ function EchoCard({
           </div>
 
           <div className="header-right">
-            <span className="echo-timestamp" title={new Date(echo.timestamp).toLocaleString()}>
+            <span className="echo-timestamp" title={formatDateTime(echo.timestamp, i18n.language)}>
               <Clock size={12} className="time-icon" />
-              {formatRelativeTime(echo.timestamp)}
+              {formatRelativeTime(echo.timestamp, i18n.language)}
             </span>
             <button
               type="button"
               onClick={() => onToggleBookmark(echo.id)}
               className={`echo-bookmark-btn ${isBookmarked ? 'saved' : ''}`}
-              title={isBookmarked ? 'Remove from saved echoes' : 'Save this echo'}
-              aria-label="Bookmark echo"
+              title={isBookmarked ? t('card.bookmarkRemove') : t('card.bookmarkSave')}
+              aria-label={isBookmarked ? t('card.bookmarkRemove') : t('card.bookmarkSave')}
             >
               <Bookmark size={16} fill={isBookmarked ? 'currentColor' : 'none'} />
             </button>
@@ -213,7 +194,7 @@ function EchoCard({
           </div>
         )}
 
-        {/* Card Body / Message with Read More */}
+        {/* Card Body / Message with Read More (UGC preserved verbatim!) */}
         <div className="echo-card-body">
           <Quote className="quote-mark" size={22} />
           <p className="echo-message-text">{displayedMessage}</p>
@@ -223,7 +204,7 @@ function EchoCard({
               className="echo-read-more-btn"
               onClick={() => setIsExpanded((v) => !v)}
             >
-              {isExpanded ? 'Show less' : 'Read more'}
+              {isExpanded ? t('card.showLess') : t('card.readMore')}
             </button>
           )}
         </div>
@@ -233,14 +214,14 @@ function EchoCard({
           <div className="echo-image-container" onClick={() => setImageModalOpen(true)}>
             <img
               src={echo.image}
-              alt="Echo attachment"
+              alt={t('card.enlargeImage')}
               className="echo-attached-img"
               loading="lazy"
               decoding="async"
             />
             <div className="image-zoom-overlay">
               <Maximize2 size={16} />
-              <span>Click to enlarge</span>
+              <span>{t('card.enlargeImage')}</span>
             </div>
           </div>
         )}
@@ -253,11 +234,11 @@ function EchoCard({
               type="button"
               onClick={handleHeartClick}
               className={`action-pill like-pill ${echo.liked ? 'felt' : ''} ${heartAnim ? 'heart-burst' : ''}`}
-              title={echo.liked ? 'You felt this' : 'I felt this'}
+              title={echo.liked ? t('card.feltActive') : t('card.feltIdle')}
             >
               <Heart size={15} fill={echo.liked ? 'currentColor' : 'none'} />
-              <span className="action-counter">{echo.likes || 0}</span>
-              <span className="action-label">Felt</span>
+              <span className="action-counter">{formatNumber(echo.likes || 0, i18n.language)}</span>
+              <span className="action-label">{t('card.felt')}</span>
             </button>
 
             {/* 💬 Replies */}
@@ -265,11 +246,11 @@ function EchoCard({
               type="button"
               onClick={() => onOpenComments(echo)}
               className="action-pill comment-pill"
-              title="Read or add reflections"
+              title={t('card.repliesTitle')}
             >
               <MessageCircle size={15} />
-              <span className="action-counter">{(echo.comments && echo.comments.length) || 0}</span>
-              <span className="action-label">Replies</span>
+              <span className="action-counter">{formatNumber((echo.comments && echo.comments.length) || 0, i18n.language)}</span>
+              <span className="action-label">{t('card.replies')}</span>
             </button>
 
             {/* ♡ Connect & Connection Lifecycle States */}
@@ -279,15 +260,15 @@ function EchoCard({
                 onClick={() => handleSendConnect('')}
                 disabled={connActionLoading}
                 className="action-pill connect-pill"
-                title="Send anonymous Soul Connection request"
-                aria-label="Connect"
+                title={t('card.connectTitle')}
+                aria-label={t('card.connect')}
               >
                 {connActionLoading ? (
                   <Loader2 size={14} className="spin" />
                 ) : (
                   <HeartHandshake size={15} />
                 )}
-                <span className="connect-label">{connActionLoading ? 'Sending…' : 'Connect'}</span>
+                <span className="connect-label">{connActionLoading ? t('card.connectSending') : t('card.connect')}</span>
               </button>
             )}
 
@@ -296,36 +277,36 @@ function EchoCard({
                 type="button"
                 disabled
                 className="action-pill connect-pill sent"
-                title="Soul Connection request pending response"
-                aria-label="Request Sent"
+                title={t('card.requestSentTitle')}
+                aria-label={t('card.requestSent')}
               >
                 <Check size={14} />
-                <span className="connect-label">Request Sent</span>
+                <span className="connect-label">{t('card.requestSent')}</span>
               </button>
             )}
 
             {connState.status === 'pending_received' && (
-              <div className="connect-respond-group" role="group" aria-label="Incoming Soul Connection request">
+              <div className="connect-respond-group" role="group" aria-label={t('card.acceptTitle')}>
                 <button
                   type="button"
                   disabled={connActionLoading}
                   onClick={() => handleRespondIncoming('accept')}
                   className="action-pill connect-pill accept"
-                  title="Accept Soul Connection request"
+                  title={t('card.acceptTitle')}
                 >
                   {connActionLoading ? <Loader2 size={13} className="spin" /> : <Check size={14} />}
-                  <span className="connect-label">Accept</span>
+                  <span className="connect-label">{t('card.accept')}</span>
                 </button>
                 <button
                   type="button"
                   disabled={connActionLoading}
                   onClick={() => handleRespondIncoming('decline')}
                   className="action-pill connect-pill decline"
-                  title="Decline Soul Connection request"
-                  aria-label="Decline"
+                  title={t('card.declineTitle')}
+                  aria-label={t('card.decline')}
                 >
                   <X size={14} />
-                  <span className="connect-label">Decline</span>
+                  <span className="connect-label">{t('card.decline')}</span>
                 </button>
               </div>
             )}
@@ -335,11 +316,11 @@ function EchoCard({
                 type="button"
                 onClick={() => onOpenConnection?.(connState.token)}
                 className="action-pill connect-pill connected"
-                title="Open your mutual Soul Connection"
-                aria-label="Connected"
+                title={t('card.connectedTitle')}
+                aria-label={t('card.connected')}
               >
                 <HeartHandshake size={15} />
-                <span className="connect-label">Connected</span>
+                <span className="connect-label">{t('card.connected')}</span>
               </button>
             )}
 
@@ -348,11 +329,11 @@ function EchoCard({
                 type="button"
                 disabled
                 className="action-pill connect-pill unavailable"
-                title="Soul Connection unavailable for this Echo"
-                aria-label="Unavailable"
+                title={t('card.unavailableTitle')}
+                aria-label={t('common.unavailable')}
               >
                 <HeartHandshake size={14} />
-                <span className="connect-label">Unavailable</span>
+                <span className="connect-label">{t('common.unavailable')}</span>
               </button>
             )}
           </div>
@@ -363,12 +344,12 @@ function EchoCard({
               type="button"
               onClick={() => onOpenShare(echo)}
               className="action-pill share-pill"
-              title="Share this echo"
-              aria-label="Share echo"
+              title={t('card.shareTitle')}
+              aria-label={t('card.shareTitle')}
             >
               <Share2 size={15} />
-              <span className="action-counter">{echo.shares || 0}</span>
-              <span className="action-label">Share</span>
+              <span className="action-counter">{formatNumber(echo.shares || 0, i18n.language)}</span>
+              <span className="action-label">{t('card.share')}</span>
             </button>
 
             {/* More Options Menu */}
@@ -380,8 +361,8 @@ function EchoCard({
                   setCardMenuOpen((o) => !o);
                 }}
                 className="action-icon-btn more-actions-btn"
-                title="More actions"
-                aria-label="More"
+                title={t('card.more')}
+                aria-label={t('card.more')}
               >
                 <MoreHorizontal size={16} />
               </button>
@@ -400,7 +381,7 @@ function EchoCard({
                       }}
                     >
                       <HeartHandshake size={14} />
-                      <span>Connect with a Note</span>
+                      <span>{t('card.connectWithNote')}</span>
                     </button>
                   )}
                   <button
@@ -411,7 +392,7 @@ function EchoCard({
                     }}
                   >
                     {copiedQuote ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
-                    <span>Copy Quote</span>
+                    <span>{t('card.copyQuote')}</span>
                   </button>
                   <button
                     type="button"
@@ -421,7 +402,7 @@ function EchoCard({
                     }}
                   >
                     <Flag size={14} />
-                    <span>Report Echo</span>
+                    <span>{t('card.reportEcho')}</span>
                   </button>
                   {!echo.isOwnEcho && echo.canBlockOrMute !== false && (
                     <>
@@ -431,15 +412,15 @@ function EchoCard({
                           setCardMenuOpen(false);
                           const res = await muteUserInDb('echo', echo.id);
                           if (res.success) {
-                            onToast?.('Author muted quietly.');
+                            onToast?.(t('card.toastMuted'));
                             window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
                           } else {
-                            onToast?.(res.error || 'Could not mute this author.');
+                            onToast?.(res.error || t('common.errorGeneric'));
                           }
                         }}
                       >
                         <VolumeX size={14} />
-                        <span>Mute Author</span>
+                        <span>{t('card.muteAuthor')}</span>
                       </button>
                       <button
                         type="button"
@@ -449,15 +430,15 @@ function EchoCard({
                           const res = await blockUserInDb('echo', echo.id);
                           if (res.success) {
                             setConnState({ status: 'unavailable', requestId: null, token: null });
-                            onToast?.('Author blocked safely. Their Echoes are now hidden.');
+                            onToast?.(t('card.toastBlocked'));
                             window.dispatchEvent(new CustomEvent('echoes:safety-updated'));
                           } else {
-                            onToast?.(res.error || 'Could not block this author.');
+                            onToast?.(res.error || t('common.errorGeneric'));
                           }
                         }}
                       >
                         <ShieldBan size={14} />
-                        <span>Block Author</span>
+                        <span>{t('card.blockAuthor')}</span>
                       </button>
                     </>
                   )}
@@ -470,14 +451,14 @@ function EchoCard({
         {/* Optional Note Drawer (from More -> Connect with a Note) */}
         {connectBoxOpen && connState.status === 'none' && (
           <div className="echo-connect-drawer card-inline" onClick={(e) => e.stopPropagation()}>
-            <p>Add an optional gentle intro note to your Soul Connection request:</p>
+            <p>{t('card.notePrompt')}</p>
             <div className="echo-connect-input-row">
               <input
                 type="text"
                 maxLength={280}
                 value={connectNote}
                 onChange={(e) => setConnectNote(e.target.value)}
-                placeholder="“Your words resonated deeply with me…”"
+                placeholder={t('card.notePlaceholder')}
               />
               <button
                 type="button"
@@ -486,7 +467,7 @@ function EchoCard({
                 onClick={() => handleSendConnect(connectNote)}
               >
                 {connActionLoading ? <Loader2 size={13} className="spin" /> : <Send size={13} />}
-                <span>{connActionLoading ? 'Sending…' : 'Send Request'}</span>
+                <span>{connActionLoading ? t('card.connectSending') : t('card.sendRequest')}</span>
               </button>
             </div>
           </div>

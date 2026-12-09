@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { 
   X, 
   Download, 
@@ -21,6 +22,7 @@ export default function InstallAppModal({
   onTriggerInstall,
   onToast
 }) {
+  const { t } = useTranslation();
   if (!isOpen) return null;
 
   const handleNativeInstall = async () => {
@@ -33,7 +35,7 @@ export default function InstallAppModal({
   return (
     <div className="install-modal-backdrop" onClick={onClose} role="dialog" aria-modal="true">
       <div className="install-modal-card" onClick={(e) => e.stopPropagation()}>
-        <button className="install-modal-close" onClick={onClose} aria-label="Close install modal">
+        <button className="install-modal-close" onClick={onClose} aria-label={t('common.close')}>
           <X size={18} />
         </button>
 
@@ -42,7 +44,7 @@ export default function InstallAppModal({
           <div className="install-app-icon-glow" />
           <img 
             src={`${import.meta.env.BASE_URL}pwa-192x192.png`} 
-            alt="Echoes App Icon" 
+            alt={t('brand.name')} 
             className="install-app-icon-img"
             onError={(e) => {
               e.target.onerror = null;
@@ -51,24 +53,24 @@ export default function InstallAppModal({
           />
         </div>
 
-        <h3 className="install-modal-title">Install Echoes Sanctuary</h3>
+        <h3 className="install-modal-title">{t('install.title')}</h3>
         <p className="install-modal-desc">
-          Add Echoes to your device home screen for a distraction-free, full-screen sanctuary experience with offline rain & reflection support.
+          {t('install.desc')}
         </p>
 
         {/* Feature Pills */}
         <div className="install-features-row">
           <div className="install-feature-pill">
             <Sparkles size={13} className="text-amber-400" />
-            <span>Standalone Window</span>
+            <span>{t('install.pillWindow')}</span>
           </div>
           <div className="install-feature-pill">
             <CloudRain size={13} className="text-sky-400" />
-            <span>Offline Rain Access</span>
+            <span>{t('install.pillOffline')}</span>
           </div>
           <div className="install-feature-pill">
             <ShieldCheck size={13} className="text-emerald-400" />
-            <span>100% Anonymous</span>
+            <span>{t('install.pillAnon')}</span>
           </div>
         </div>
 
@@ -77,8 +79,8 @@ export default function InstallAppModal({
           <div className="install-already-installed">
             <CheckCircle2 size={24} className="text-emerald-400" />
             <div>
-              <h4 className="install-installed-heading">Already Installed</h4>
-              <p className="install-installed-sub">Echoes is running in standalone sanctuary mode.</p>
+              <h4 className="install-installed-heading">{t('install.installedTitle')}</h4>
+              <p className="install-installed-sub">{t('install.installedSub')}</p>
             </div>
           </div>
         ) : hasNativePrompt ? (
@@ -90,11 +92,11 @@ export default function InstallAppModal({
               onClick={handleNativeInstall}
             >
               <Download size={18} />
-              <span>Install to Home Screen</span>
+              <span>{t('install.installBtn')}</span>
               <ArrowRight size={16} />
             </button>
             <span className="install-native-hint">
-              Tap above to install without using an app store. Zero permissions required.
+              {t('install.installHint')}
             </span>
           </div>
         ) : isIOS ? (
@@ -102,26 +104,26 @@ export default function InstallAppModal({
           <div className="install-ios-instructions">
             <div className="install-ios-header">
               <Smartphone size={16} className="text-amber-400" />
-              <span>How to install on iPhone & iPad (Safari):</span>
+              <span>{t('install.iosTitle')}</span>
             </div>
 
             <ol className="install-ios-steps">
               <li className="install-ios-step">
                 <span className="step-num">1</span>
                 <span className="step-text">
-                  Tap the <strong>Share</strong> button <Share size={15} className="inline-icon text-sky-400" /> in Safari's bottom toolbar.
+                  <strong>Share</strong> <Share size={15} className="inline-icon text-sky-400" />
                 </span>
               </li>
               <li className="install-ios-step">
                 <span className="step-num">2</span>
                 <span className="step-text">
-                  Scroll down and tap <strong>Add to Home Screen</strong> <PlusSquare size={15} className="inline-icon text-amber-400" />.
+                  <strong>{t('install.installBtn')}</strong> <PlusSquare size={15} className="inline-icon text-amber-400" />
                 </span>
               </li>
               <li className="install-ios-step">
                 <span className="step-num">3</span>
                 <span className="step-text">
-                  Tap <strong>Add</strong> in the top right corner. The sanctuary will appear on your home screen.
+                  <strong>{t('common.confirm')}</strong>
                 </span>
               </li>
             </ol>
@@ -131,10 +133,10 @@ export default function InstallAppModal({
           <div className="install-desktop-instructions">
             <div className="install-desktop-header">
               <Download size={16} className="text-amber-400" />
-              <span>Install from your browser bar</span>
+              <span>{t('install.desktopTitle')}</span>
             </div>
             <p className="install-desktop-text">
-              Look for the <strong>Install / App Available</strong> icon <span className="inline-code">⊕</span> in the right side of your browser address bar, then click <strong>Install</strong>.
+              {t('install.installHint')} <span className="inline-code">⊕</span>
             </p>
           </div>
         )}

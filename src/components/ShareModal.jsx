@@ -1,15 +1,16 @@
-import React, { useState, useRef } from 'react';
+import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { 
   X, 
   Copy, 
   Check, 
   Share2, 
-  Download, 
-  ExternalLink 
+  Download 
 } from 'lucide-react';
 import { THEME_PALETTES } from '../data/initialEchoes';
 
 export default function ShareModal({ isOpen, echo, onClose, onShareSuccess, onToast }) {
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const [isGeneratingImg, setIsGeneratingImg] = useState(false);
 
@@ -22,7 +23,7 @@ export default function ShareModal({ isOpen, echo, onClose, onShareSuccess, onTo
   const handleCopy = () => {
     navigator.clipboard.writeText(shareUrl);
     setCopied(true);
-    onToast('Link copied to clipboard!');
+    onToast(t('share.toastLinkCopied'));
     onShareSuccess(echo.id);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -116,10 +117,10 @@ export default function ShareModal({ isOpen, echo, onClose, onShareSuccess, onTo
       downloadLink.href = canvas.toDataURL('image/png');
       downloadLink.click();
       onShareSuccess(echo.id);
-      onToast('Echo image downloaded successfully!');
+      onToast(t('share.toastImageDownloaded'));
     } catch (err) {
       console.error(err);
-      onToast('Failed to render image.');
+      onToast(t('share.toastImageFailed'));
     } finally {
       setIsGeneratingImg(false);
     }
@@ -137,15 +138,15 @@ export default function ShareModal({ isOpen, echo, onClose, onShareSuccess, onTo
         <div className="share-modal-header">
           <div className="share-modal-title-wrap">
             <Share2 size={20} className="text-accent" />
-            <h3 className="share-modal-title">Share this Echo</h3>
+            <h3 className="share-modal-title">{t('share.title')}</h3>
           </div>
-          <button className="share-modal-close" onClick={onClose}>
+          <button className="share-modal-close" onClick={onClose} aria-label={t('common.close')}>
             <X size={20} />
           </button>
         </div>
 
         <p className="share-modal-desc">
-          Let this unspoken thought resonate with the world.
+          {t('share.desc')}
         </p>
 
         {/* Copy Link Bar */}
@@ -155,6 +156,7 @@ export default function ShareModal({ isOpen, echo, onClose, onShareSuccess, onTo
             value={shareUrl}
             readOnly
             className="share-url-input"
+            dir="ltr"
           />
           <button
             onClick={handleCopy}
@@ -163,12 +165,12 @@ export default function ShareModal({ isOpen, echo, onClose, onShareSuccess, onTo
             {copied ? (
               <>
                 <Check size={16} />
-                <span>Copied</span>
+                <span>{t('common.copied')}</span>
               </>
             ) : (
               <>
                 <Copy size={16} />
-                <span>Copy</span>
+                <span>{t('share.copyLink')}</span>
               </>
             )}
           </button>
@@ -186,7 +188,7 @@ export default function ShareModal({ isOpen, echo, onClose, onShareSuccess, onTo
             }
             className="social-btn whatsapp-btn"
           >
-            <span>WhatsApp</span>
+            <span>{t('share.whatsapp')}</span>
           </button>
 
           <button
@@ -199,7 +201,7 @@ export default function ShareModal({ isOpen, echo, onClose, onShareSuccess, onTo
             }
             className="social-btn x-twitter-btn"
           >
-            <span>X (Twitter)</span>
+            <span>{t('share.twitter')}</span>
           </button>
 
           <button
@@ -237,7 +239,7 @@ export default function ShareModal({ isOpen, echo, onClose, onShareSuccess, onTo
             className="download-card-btn"
           >
             <Download size={16} />
-            <span>{isGeneratingImg ? 'Rendering Card...' : 'Save as Aesthetic Quote Card (PNG)'}</span>
+            <span>{isGeneratingImg ? t('share.generating') : t('share.downloadCard')}</span>
           </button>
         </div>
       </div>

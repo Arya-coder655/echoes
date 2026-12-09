@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Smile,
   Image as ImageIcon,
@@ -12,6 +13,7 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import { searchGifs, fetchTrendingGifs } from '../utils/api';
+import { formatNumber } from '../utils/formatters';
 
 const EMOJI_CATEGORIES = [
   {
@@ -281,7 +283,7 @@ function saveRecentGif(gif) {
   return next;
 }
 
-function GifTile({ gif, onPick }) {
+function GifTile({ gif, onPick, loopLabel }) {
   const [videoFailed, setVideoFailed] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
   const videoRef = useRef(null);
@@ -327,13 +329,14 @@ function GifTile({ gif, onPick }) {
           className="gif-card-img"
         />
       )}
-      {gif.isAnimatedVideo && <span className="gif-clip-badge">LOOP</span>}
+      {gif.isAnimatedVideo && <span className="gif-clip-badge">{loopLabel}</span>}
       <span className="gif-card-overlay-label">{gif.title}</span>
     </button>
   );
 }
 
 export default function EmojiGifPicker({ isOpen, onClose, onSelectEmoji, onSelectGif, activeTab = 'emoji' }) {
+  const { t, i18n } = useTranslation();
   const [tab, setTab] = useState(activeTab); // 'emoji' | 'gif'
   const [activeCategory, setActiveCategory] = useState('emotions');
   const [searchQuery, setSearchQuery] = useState('');
@@ -549,7 +552,7 @@ export default function EmojiGifPicker({ isOpen, onClose, onSelectEmoji, onSelec
             onClick={() => { setTab('emoji'); setSearchQuery(''); }}
           >
             <Smile size={16} />
-            <span>Emojis</span>
+            <span>{t('emoji.tabsEmojis')}</span>
           </button>
           <button
             type="button"
@@ -557,10 +560,10 @@ export default function EmojiGifPicker({ isOpen, onClose, onSelectEmoji, onSelec
             onClick={() => { setTab('gif'); setSearchQuery(''); }}
           >
             <ImageIcon size={16} />
-            <span>GIFs</span>
+            <span>{t('emoji.tabsGifs')}</span>
           </button>
         </div>
-        <button type="button" className="picker-close-btn" onClick={onClose} aria-label="Close picker">
+        <button type="button" className="picker-close-btn" onClick={onClose} aria-label={t('common.close')}>
           <X size={15} />
         </button>
       </div>
@@ -573,8 +576,8 @@ export default function EmojiGifPicker({ isOpen, onClose, onSelectEmoji, onSelec
           type="text"
           placeholder={
             tab === 'emoji'
-              ? 'Search feeling, heart, comfort...'
-              : 'Search memes, Bollywood, anime, hugs, reactions...'
+              ? t('emoji.searchEmojis')
+              : t('emoji.searchGifs')
           }
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
@@ -584,14 +587,14 @@ export default function EmojiGifPicker({ isOpen, onClose, onSelectEmoji, onSelec
             }
           }}
           className="picker-search-input"
-          aria-label={tab === 'emoji' ? 'Search emojis' : 'Search GIFs'}
+          aria-label={tab === 'emoji' ? t('emoji.searchEmojis') : t('emoji.searchGifs')}
         />
         {searchQuery && (
           <button
             type="button"
             className="picker-search-clear"
             onClick={() => setSearchQuery('')}
-            aria-label="Clear search"
+            aria-label={t('common.clearSearch')}
           >
             <X size={12} />
           </button>
@@ -609,10 +612,10 @@ export default function EmojiGifPicker({ isOpen, onClose, onSelectEmoji, onSelec
                   type="button"
                   className={`emoji-cat-pill ${activeCategory === cat.id ? 'active' : ''}`}
                   onClick={() => setActiveCategory(cat.id)}
-                  title={cat.name}
+                  title={t(`emoji.cats.${cat.id}`, { defaultValue: cat.name })}
                 >
                   <span className="cat-icon">{cat.icon}</span>
-                  <span className="cat-name">{cat.name}</span>
+                  <span className="cat-name">{t(`emoji.cats.${cat.id}`, { defaultValue: cat.name })}</span>
                 </button>
               ))}
             </div>
@@ -620,7 +623,7 @@ export default function EmojiGifPicker({ isOpen, onClose, onSelectEmoji, onSelec
 
           <div className="emoji-grid-container">
             {filteredEmojis.length === 0 ? (
-              <div className="picker-empty-state">No matching emojis found.</div>
+              <div className="picker-empty-state">{t('emoji.emptyEmojis')}</div>
             ) : (
               filteredEmojis.map((em, idx) => (
                 <button
@@ -643,14 +646,14 @@ export default function EmojiGifPicker({ isOpen, onClose, onSelectEmoji, onSelec
         <div className="picker-gif-view">
           {/* Tier 1: Parent Category Groups (Clean Horizontal Scroll) */}
           {!searchQuery.trim() && (
-            <div className="gif-groups-nav" role="tablist" aria-label="GIF Categories">
+            <div className="gif-groups-nav" role="tablist" aria-label={t('emoji.tabsGifs')}>
               <button
                 type="button"
                 className={`gif-group-pill ${activeGroupId === 'trending' ? 'active' : ''}`}
                 onClick={() => handleSelectGroup('trending')}
               >
                 <Flame size={12} />
-                <span>Trending</span>
+                <span>{t('gif.trending')}</span>
               </button>
               <button
                 type="button"
@@ -658,7 +661,7 @@ export default function EmojiGifPicker({ isOpen, onClose, onSelectEmoji, onSelec
                 onClick={() => handleSelectGroup('recent')}
               >
                 <Clock size={12} />
-                <span>Recent{recentGifs.length > 0 ? ` (${recentGifs.length})` : ''}</span>
+                <span>{t('gif.recent')}{recentGifs.length > 0 ? ` (${formatNumber(recentGifs.length, i18n.language)})` : ''}</span>
               </button>
               {GIF_CATEGORY_GROUPS.map((grp) => (
                 <button
@@ -668,7 +671,7 @@ export default function EmojiGifPicker({ isOpen, onClose, onSelectEmoji, onSelec
                   onClick={() => handleSelectGroup(grp.id)}
                 >
                   <span>{grp.icon}</span>
-                  <span>{grp.label}</span>
+                  <span>{t(`gif.groups.${grp.id}`, { defaultValue: grp.label })}</span>
                 </button>
               ))}
             </div>
@@ -676,10 +679,10 @@ export default function EmojiGifPicker({ isOpen, onClose, onSelectEmoji, onSelec
 
           {/* Tier 2: Subcategories for Selected Group OR Recommended Reactions on Trending */}
           {!searchQuery.trim() && activeGroupId === 'trending' && (
-            <div className="gif-quick-tags-nav" aria-label="Popular reactions">
+            <div className="gif-quick-tags-nav" aria-label={t('gif.trending')}>
               {RECOMMENDED_REACTIONS.map((rec) => (
                 <button
-                  key={rec.label}
+                  key={rec.subId}
                   type="button"
                   className="gif-tag-pill"
                   onClick={() => {
@@ -687,14 +690,14 @@ export default function EmojiGifPicker({ isOpen, onClose, onSelectEmoji, onSelec
                     setActiveSubId(rec.subId);
                   }}
                 >
-                  {rec.label}
+                  {t(`gif.subs.${rec.subId}`, { defaultValue: rec.label })}
                 </button>
               ))}
             </div>
           )}
 
           {!searchQuery.trim() && currentGroup && (
-            <div className="gif-quick-tags-nav" aria-label={`${currentGroup.label} subcategories`}>
+            <div className="gif-quick-tags-nav" aria-label={t(`gif.groups.${currentGroup.id}`, { defaultValue: currentGroup.label })}>
               {currentGroup.subcategories.map((sub) => (
                 <button
                   key={sub.id}
@@ -702,7 +705,7 @@ export default function EmojiGifPicker({ isOpen, onClose, onSelectEmoji, onSelec
                   className={`gif-tag-pill ${(activeSubcategory?.id === sub.id) ? 'active' : ''}`}
                   onClick={() => setActiveSubId(sub.id)}
                 >
-                  {sub.label}
+                  {t(`gif.subs.${sub.id}`, { defaultValue: sub.label })}
                 </button>
               ))}
             </div>
@@ -717,26 +720,26 @@ export default function EmojiGifPicker({ isOpen, onClose, onSelectEmoji, onSelec
             ) : gifError ? (
               <div className="picker-empty-state picker-error-state">
                 <AlertTriangle size={20} style={{ color: '#fbbf24' }} />
-                <span>{gifError}</span>
+                <span>{t('gif.loadError')}</span>
                 <button
                   type="button"
                   className="gif-retry-btn"
                   onClick={() => loadGifsPage({ mode: activeTarget.mode, query: activeTarget.query, cursor: '', append: false })}
                 >
                   <RefreshCw size={12} />
-                  <span>Retry</span>
+                  <span>{t('common.retry')}</span>
                 </button>
               </div>
             ) : gifResults.length === 0 ? (
               <div className="picker-empty-state">
                 {activeGroupId === 'recent' && !searchQuery.trim()
-                  ? 'GIFs you send will appear here for quick reuse.'
-                  : 'No GIFs found for this search. Try another word or category.'}
+                  ? t('gif.emptyRecent')
+                  : t('gif.emptySearch')}
               </div>
             ) : (
               <>
                 {gifResults.map((gif) => (
-                  <GifTile key={gif.id} gif={gif} onPick={handlePickGif} />
+                  <GifTile key={gif.id} gif={gif} onPick={handlePickGif} loopLabel={t('gif.loopBadge')} />
                 ))}
 
                 {hasMore && (
@@ -750,10 +753,10 @@ export default function EmojiGifPicker({ isOpen, onClose, onSelectEmoji, onSelec
                       {isLoadingMore ? (
                         <>
                           <Loader2 size={13} className="animate-spin" />
-                          <span>Loading more GIFs...</span>
+                          <span>{t('gif.loadingMore')}</span>
                         </>
                       ) : (
-                        <span>Load more GIFs</span>
+                        <span>{t('gif.loadMore')}</span>
                       )}
                     </button>
                   </div>
@@ -766,16 +769,16 @@ export default function EmojiGifPicker({ isOpen, onClose, onSelectEmoji, onSelec
           <div className="gif-attribution-bar">
             <span className="gif-safe-pill">
               <ShieldCheck size={11} />
-              <span>Safe filter active</span>
+              <span>{t('gif.safeFilter')}</span>
             </span>
             <span className="gif-provider-credit">
               {gifSource === 'giphy'
-                ? 'Powered by GIPHY'
+                ? t('gif.poweredByGiphy')
                 : gifSource === 'klipy'
-                  ? 'Powered by KLIPY'
+                  ? t('gif.poweredByKlipy')
                   : gifSource === 'tenor'
-                    ? 'Via Tenor'
-                    : 'Echoes Collection'}
+                    ? t('gif.poweredByTenor')
+                    : t('gif.echoesCollection')}
             </span>
           </div>
         </div>

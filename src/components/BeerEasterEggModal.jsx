@@ -1,11 +1,14 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { X, Smartphone } from 'lucide-react';
 import confetti from 'canvas-confetti';
+import { formatCurrency } from '../utils/formatters';
 
 const UPI_ID = '9322794668-3@ybl';
 const PAYEE_NAME = 'Arya More';
 
 export default function BeerEasterEggModal({ isOpen, onClose }) {
+  const { t, i18n } = useTranslation();
   const [selectedAmount, setSelectedAmount] = useState(150);
   const [hasPaid, setHasPaid] = useState(false);
   const [isSadDismissing, setIsSadDismissing] = useState(false);
@@ -63,21 +66,21 @@ export default function BeerEasterEggModal({ isOpen, onClose }) {
         <button 
           className="beer-modal-close-btn" 
           onClick={handleDirectClose} 
-          aria-label="Close"
-          title="Close"
+          aria-label={t('common.close')}
+          title={t('common.close')}
         >
           <X size={18} />
         </button>
 
         <div className="beer-card-badge">
-          {isSadDismissing ? '🥺 NO BEER TODAY?' : 'OH, YOU FOUND ME!'}
+          {isSadDismissing ? t('beer.sadBadge') : t('beer.foundBadge')}
         </div>
 
         <h2 className="beer-card-heading">
-          {isSadDismissing ? "It's okay, maybe next time!" : "Hey, I'm Arya More."}
+          {isSadDismissing ? t('beer.sadGreeting') : t('beer.greeting')}
         </h2>
         <p className="beer-card-roles">
-          {isSadDismissing ? 'Founder · Water Drinker Today 💧' : 'Founder · Creator · Developer'}
+          {isSadDismissing ? t('beer.sadRoles') : t('beer.roles')}
         </p>
 
         <div className="beer-card-divider" />
@@ -85,12 +88,12 @@ export default function BeerEasterEggModal({ isOpen, onClose }) {
         <div className="beer-card-section">
           <h3 className="beer-section-title">
             <span className="beer-section-emoji">{isSadDismissing ? '🥺💧' : '🍻'}</span> 
-            <span>{isSadDismissing ? 'Arya sheds a silent tear' : 'Buy me a beer?'}</span>
+            <span>{isSadDismissing ? t('beer.sadTitle') : t('beer.askTitle')}</span>
           </h3>
           <p className="beer-section-desc">
             {isSadDismissing 
-              ? 'Thank you for exploring this corner of the internet anyway!' 
-              : 'If you enjoyed this little corner of the internet, consider buying me a beer. Your support keeps me creating cool things.'}
+              ? t('beer.sadDesc') 
+              : t('beer.askDesc')}
           </p>
 
           {/* Amount Selection */}
@@ -100,21 +103,21 @@ export default function BeerEasterEggModal({ isOpen, onClose }) {
               onClick={() => setSelectedAmount(90)}
               className={`beer-amount-pill ${selectedAmount === 90 ? 'active' : ''}`}
             >
-              🍺 ₹90
+              🍺 {formatCurrency(90, 'INR', i18n.language)}
             </button>
             <button
               type="button"
               onClick={() => setSelectedAmount(150)}
               className={`beer-amount-pill ${selectedAmount === 150 ? 'active' : ''}`}
             >
-              🍻 ₹150
+              🍻 {formatCurrency(150, 'INR', i18n.language)}
             </button>
             <button
               type="button"
               onClick={() => setSelectedAmount(250)}
               className={`beer-amount-pill ${selectedAmount === 250 ? 'active' : ''}`}
             >
-              🌟 ₹250
+              🌟 {formatCurrency(250, 'INR', i18n.language)}
             </button>
           </div>
 
@@ -123,13 +126,13 @@ export default function BeerEasterEggModal({ isOpen, onClose }) {
             <div className="beer-qr-img-wrapper">
               <img 
                 src={qrCodeUrl} 
-                alt={`UPI QR Code for ₹${selectedAmount}`} 
+                alt={`UPI QR Code (${formatCurrency(selectedAmount, 'INR', i18n.language)})`} 
                 className="beer-qr-image"
                 loading="eager"
               />
             </div>
             <p className="beer-qr-caption">
-              Scan with <strong>GPay, PhonePe, Paytm</strong>, or any UPI app to pay <strong>₹{selectedAmount}</strong>
+              GPay, PhonePe, Paytm · <strong>{formatCurrency(selectedAmount, 'INR', i18n.language)}</strong>
             </p>
           </div>
 
@@ -140,7 +143,7 @@ export default function BeerEasterEggModal({ isOpen, onClose }) {
             className="beer-cta-button"
           >
             <Smartphone size={17} />
-            <span>Open in UPI App (GPay / PhonePe) 🍺</span>
+            <span>{t('beer.openUpi')}</span>
           </button>
 
           {/* Minimal "Maybe next time" button */}
@@ -149,12 +152,12 @@ export default function BeerEasterEggModal({ isOpen, onClose }) {
             onClick={handleMaybeNextTime}
             className="beer-maybe-later-btn"
           >
-            <span>Maybe next time 🥺</span>
+            <span>{t('beer.maybeLater')}</span>
           </button>
         </div>
 
         <p className="beer-card-footer-note">
-          Made with curiosity &amp; countless lines of code.
+          {t('beer.footerNote')}
         </p>
       </div>
     </div>
