@@ -141,12 +141,17 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
   const inputRef = useRef(null);
   const drawerListRef = useRef(null);
   const longPressTimerRef = useRef(null);
+  const submitLockRef = useRef(false);
+  const pendingRequestRef = useRef({ signature: null, requestId: null });
+  const fetchSeqRef = useRef(0);
 
-  // Re-fetch comments with server authentication and sorting
+  // Re-fetch comments with server authentication and sorting (ignores stale in-flight responses)
   const refreshComments = useCallback(async () => {
     if (!echo?.id) return;
+    const seq = ++fetchSeqRef.current;
     try {
       const res = await fetchCommentsForEcho(echo.id, sortBy);
+      if (seq !== fetchSeqRef.current) return;
       if (res && res.data) {
         setCommentsList(res.data);
       }
@@ -161,10 +166,14 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
     }
   }, [isOpen, echo?.id, sortBy, refreshComments]);
 
-  // Sync initial comments from props
+  // Seed comments when switching Echoes and reset pending idempotency key on Echo change
+  const prevEchoIdRef = useRef(null);
   useEffect(() => {
-    if (echo?.comments) {
-      setCommentsList(echo.comments);
+    const nextEchoId = echo?.id || null;
+    if (prevEchoIdRef.current !== nextEchoId) {
+      prevEchoIdRef.current = nextEchoId;
+      pendingRequestRef.current = { signature: null, requestId: null };
+      setCommentsList(echo?.comments || []);
     }
   }, [echo]);
 
@@ -317,6 +326,7 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
 
     const targetId = String(commentToDelete.id || commentToDelete.time);
     const hasChildReplies = commentsList.some((c) => String(c.parentId || c.parent_id) === targetId);
+    fetchSeqRef.current += 1;
 
     // Optimistic update
     if (hasChildReplies) {
@@ -388,35 +398,87 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
     }
   };
 
-  // Send a Quick Warmth
+  // Send a Quick Warmth or Reflection through a single synchronous-locked submission path
   const translatedWarmthTexts = t('comments.warmthPills', { returnObjects: true });
-  const handleSendQuickWarmth = async (pill, idx) => {
+
+  const submitReflectionPayload = async ({ text, parentId = null, gifUrl = null, isWarmth = false }) => {
+    if (submitLockRef.current || !echo?.id) return null;
+    submitLockRef.current = true;
     setIsSubmitting(true);
-    const localizedLabel = Array.isArray(translatedWarmthTexts) && translatedWarmthTexts[idx] ? translatedWarmthTexts[idx] : pill.text;
-    const warmthText = `${pill.emoji} ${localizedLabel}`;
-    try {
-      const parentId = replyingTo ? replyingTo.id : null;
-      const res = await addCommentInDb(echo.id, warmthText, parentId, null, true);
-      const newComment = (res && res.data) || {
-        id: `comm-${Date.now()}`,
-        echo_id: echo.id,
-        text: warmthText,
-        time: Date.now(),
-        parentId,
-        isWarmth: true,
-        reactionsCount: 0,
-        isOwn: true
+
+    const signature = JSON.stringify({
+      echoId: echo.id,
+      text,
+      parentId: parentId || null,
+      gifUrl: gifUrl || null,
+      isWarmth: Boolean(isWarmth)
+    });
+
+    if (pendingRequestRef.current.signature !== signature || !pendingRequestRef.current.requestId) {
+      const rand = typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID().slice(0, 12)
+        : Math.random().toString(36).slice(2, 10);
+      pendingRequestRef.current = {
+        signature,
+        requestId: `req-${Date.now()}-${rand}`
       };
+    }
+
+    try {
+      const res = await addCommentInDb(
+        echo.id,
+        text,
+        parentId,
+        gifUrl,
+        isWarmth,
+        pendingRequestRef.current.requestId
+      );
+
+      if (!res?.success || !res?.data?.id) {
+        onToast?.(res?.error || t('comments.toastFailed'));
+        return null;
+      }
+
+      pendingRequestRef.current = { signature: null, requestId: null };
+      fetchSeqRef.current += 1;
+      const newComment = res.data;
       markCommentAuthored(newComment.id);
 
-      setCommentsList((prev) => [...prev, newComment]);
-      if (onAddComment) onAddComment(echo.id, warmthText, parentId, null, true);
-      setReplyingTo(null);
-      onToast?.(t('comments.toastWarmth'));
+      setCommentsList((prev) =>
+        prev.some((c) => String(c.id || c.time) === String(newComment.id))
+          ? prev
+          : [...prev, newComment]
+      );
+
+      if (onAddComment) {
+        onAddComment(echo.id, newComment);
+      } else {
+        onToast?.(isWarmth ? t('comments.toastWarmth') : t('comments.toastShared'));
+      }
+
+      return newComment;
     } catch (err) {
-      console.error('Failed sending warmth:', err);
+      console.error('Failed submitting reflection:', err);
+      onToast?.(t('comments.toastFailed'));
+      return null;
     } finally {
+      submitLockRef.current = false;
       setIsSubmitting(false);
+    }
+  };
+
+  const handleSendQuickWarmth = async (pill, idx) => {
+    const localizedLabel = Array.isArray(translatedWarmthTexts) && translatedWarmthTexts[idx] ? translatedWarmthTexts[idx] : pill.text;
+    const warmthText = `${pill.emoji} ${localizedLabel}`;
+    const parentId = replyingTo ? replyingTo.id : null;
+    const created = await submitReflectionPayload({
+      text: warmthText,
+      parentId,
+      gifUrl: null,
+      isWarmth: true
+    });
+    if (created) {
+      setReplyingTo(null);
     }
   };
 
@@ -450,28 +512,20 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
       e.preventDefault();
       e.stopPropagation();
     }
+    if (submitLockRef.current) return;
+
     const trimmed = commentText.trim();
-    if ((!trimmed && !attachedGif) || isSubmitting) return;
+    if (!trimmed && !attachedGif) return;
 
-    setIsSubmitting(true);
-    try {
-      const parentId = replyingTo ? replyingTo.id : null;
-      const res = await addCommentInDb(echo.id, trimmed, parentId, attachedGif, false);
-      const newComment = (res && res.data) || {
-        id: `comm-${Date.now()}`,
-        echo_id: echo.id,
-        text: trimmed,
-        time: Date.now(),
-        parentId,
-        gifUrl: attachedGif,
-        reactionsCount: 0,
-        isOwn: true
-      };
-      markCommentAuthored(newComment.id);
+    const parentId = replyingTo ? replyingTo.id : null;
+    const created = await submitReflectionPayload({
+      text: trimmed,
+      parentId,
+      gifUrl: attachedGif || null,
+      isWarmth: false
+    });
 
-      setCommentsList((prev) => [...prev, newComment]);
-      if (onAddComment) onAddComment(echo.id, trimmed, parentId, attachedGif, false);
-
+    if (created) {
       setCommentText('');
       setAttachedGif(null);
       setReplyingTo(null);
@@ -483,11 +537,6 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
           drawerListRef.current.scrollTop = drawerListRef.current.scrollHeight;
         }
       }, 100);
-    } catch (err) {
-      console.error('Failed submitting comment:', err);
-      onToast?.(t('comments.toastFailed'));
-    } finally {
-      setIsSubmitting(false);
     }
   };
 
@@ -950,6 +999,7 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                   type="button"
                   className="remove-attached-gif-btn"
                   onClick={() => setAttachedGif(null)}
+                  disabled={isSubmitting}
                   title={t('common.close')}
                   aria-label={t('common.close')}
                 >
@@ -970,8 +1020,9 @@ export default function CommentsDrawer({ isOpen, echo, onClose, onAddComment, on
                 value={commentText}
                 onChange={(e) => setCommentText(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) {
                     e.preventDefault();
+                    e.stopPropagation();
                     handleSubmit(e);
                   }
                 }}

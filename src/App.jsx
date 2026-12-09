@@ -19,7 +19,6 @@ import {
   createEchoInDb,
   toggleLikeInDb,
   recordShareInDb,
-  addCommentInDb,
   sendSoulHeartbeat,
   fetchActiveSouls,
   sendSoulLeave,
@@ -516,24 +515,17 @@ export default function App() {
     });
   }, [showToast]);
 
-  const handleAddComment = useCallback(async (id, text, parentId = null, gifUrl = null, isWarmth = false) => {
-    const res = await addCommentInDb(id, text, parentId, gifUrl, isWarmth);
-    const newComment = (res && res.data) || {
-      id: `comm-${Date.now()}`,
-      echo_id: id,
-      text,
-      time: Date.now(),
-      parentId: parentId || null,
-      gifUrl: gifUrl || null,
-      isWarmth: Boolean(isWarmth),
-      candleCount: 0,
-      reactionsCount: 0
-    };
+  const handleAddComment = useCallback((id, savedComment) => {
+    if (!savedComment || typeof savedComment !== 'object') return;
+    const newComment = savedComment;
 
     setEchoes((prev) =>
       prev.map((echo) => {
         if (echo.id === id) {
-          const updatedComments = [...(echo.comments || []), newComment];
+          const existing = echo.comments || [];
+          const updatedComments = existing.some((c) => String(c.id || c.time) === String(newComment.id))
+            ? existing
+            : [...existing, newComment];
           return { ...echo, comments: updatedComments };
         }
         return echo;
@@ -542,22 +534,25 @@ export default function App() {
 
     setCommentsEcho((prev) => {
       if (prev && prev.id === id) {
+        const existing = prev.comments || [];
+        const updatedComments = existing.some((c) => String(c.id || c.time) === String(newComment.id))
+          ? existing
+          : [...existing, newComment];
         return {
           ...prev,
-          comments: [...(prev.comments || []), newComment]
+          comments: updatedComments
         };
       }
       return prev;
     });
 
-    if (isWarmth) {
+    if (newComment.isWarmth) {
       showToast(t('comments.toastWarmth'));
-    } else if (parentId) {
+    } else if (newComment.parentId) {
       showToast(t('comments.toastReplyShared'));
     } else {
       showToast(t('comments.toastShared'));
     }
-    return { success: true, comment: newComment };
   }, [showToast, t]);
 
   const handlePublishEcho = useCallback(async (newEcho) => {

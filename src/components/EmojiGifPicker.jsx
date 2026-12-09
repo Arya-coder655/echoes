@@ -582,8 +582,11 @@ export default function EmojiGifPicker({ isOpen, onClose, onSelectEmoji, onSelec
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && tab === 'gif') {
-              handleGifSearchSubmit(e);
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              if (tab === 'gif') {
+                handleGifSearchSubmit(e);
+              }
             }
           }}
           className="picker-search-input"

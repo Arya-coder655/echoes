@@ -530,8 +530,9 @@ app.get('/api/echoes/:id/comments', async (req, res) => {
  */
 app.post('/api/echoes/:id/comments', commentRateLimiter, async (req, res) => {
   try {
-    const { text = '', parentId = null, gifUrl = null, isWarmth = false } = req.body || {};
+    const { text = '', parentId = null, gifUrl = null, isWarmth = false, clientRequestId = null } = req.body || {};
     const trimmedText = typeof text === 'string' ? text.trim() : '';
+    const effectiveReqId = clientRequestId || req.headers['x-idempotency-key'] || null;
 
     if (!trimmedText && !gifUrl) {
       return res.status(400).json({ error: 'Reflection comment or visual message cannot be empty.' });
@@ -561,9 +562,11 @@ app.post('/api/echoes/:id/comments', commentRateLimiter, async (req, res) => {
       authorId,
       parentId || null,
       gifUrl || null,
-      Boolean(isWarmth)
+      Boolean(isWarmth),
+      effectiveReqId
     );
-    res.status(201).json(comment);
+    const { _idempotentReplay, ...cleanComment } = comment;
+    res.status(_idempotentReplay ? 200 : 201).json(cleanComment);
   } catch (err) {
     console.error('Error adding comment:', err);
     res.status(500).json({ error: 'Failed to record reflection.' });

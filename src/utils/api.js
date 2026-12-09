@@ -153,16 +153,18 @@ export async function recordShareInDb(id) {
   }
 }
 
-export async function addCommentInDb(id, text, parentId = null, gifUrl = null, isWarmth = false) {
+export async function addCommentInDb(id, text, parentId = null, gifUrl = null, isWarmth = false, clientRequestId = null) {
   try {
     const authHeaders = getAnonymousAuthHeaders();
+    const payload = { text, parentId, gifUrl, isWarmth };
+    if (clientRequestId) payload.clientRequestId = clientRequestId;
     const res = await fetch(`${API_BASE}/echoes/${id}/comments`, {
       method: 'POST',
-      headers: { 
+      headers: {
         'Content-Type': 'application/json',
         ...authHeaders
       },
-      body: JSON.stringify({ text, parentId, gifUrl, isWarmth })
+      body: JSON.stringify(payload)
     });
     const json = await res.json();
     if (!res.ok) throw new Error(json.error || 'Failed to add comment');

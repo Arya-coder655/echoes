@@ -182,6 +182,14 @@ export async function initDatabase() {
       if (!existingCols.has('is_deleted')) {
         await pool.query('ALTER TABLE comments ADD COLUMN is_deleted TINYINT(1) DEFAULT 0');
       }
+      if (!existingCols.has('client_request_id')) {
+        await pool.query('ALTER TABLE comments ADD COLUMN client_request_id VARCHAR(96) DEFAULT NULL');
+      }
+      const [commIdxRows] = await pool.query('SHOW INDEX FROM comments');
+      const hasReqUnique = Array.isArray(commIdxRows) && commIdxRows.some((i) => i.Key_name === 'uq_comments_echo_req');
+      if (!hasReqUnique) {
+        await pool.query('ALTER TABLE comments ADD UNIQUE INDEX uq_comments_echo_req (echo_id, client_request_id)');
+      }
     } catch (migrErr) {
       console.warn('Comments columns migration notice:', migrErr.message);
     }
@@ -1030,19 +1038,63 @@ export async function incrementShare(id) {
   return rows[0] ? rows[0].shares : 0;
 }
 
+function formatInsertedCommentRow(row) {
+  return {
+    id: row.id,
+    echo_id: row.echo_id,
+    text: row.text,
+    time: Number(row.timestamp),
+    authorId: row.author_id || null,
+    parentId: row.parent_id || null,
+    gifUrl: row.gif_url || null,
+    isWarmth: Boolean(row.is_warmth),
+    isDeleted: Boolean(row.is_deleted),
+    reactionsCount: 0,
+    reactionBreakdown: {},
+    userReaction: null
+  };
+}
+
 /**
  * Add a comment / reflection
- * Optionally associates comment with author_id, parent_id (threaded reply), gif_url, and is_warmth
- * and automatically triggers an anonymous notification for the echo author or parent comment author.
+ * Optionally associates comment with author_id, parent_id (threaded reply), gif_url, is_warmth, and client_request_id
+ * Uses (echo_id, client_request_id) idempotency so retries or concurrent duplicates never insert extra rows or notifications.
  */
-export async function addComment(echoId, text, authorId = null, parentId = null, gifUrl = null, isWarmth = false) {
+export async function addComment(echoId, text, authorId = null, parentId = null, gifUrl = null, isWarmth = false, clientRequestId = null) {
+  const cleanReqId = typeof clientRequestId === 'string' && clientRequestId.trim()
+    ? clientRequestId.trim().slice(0, 80)
+    : null;
+
+  if (cleanReqId) {
+    const [existing] = await pool.query(
+      'SELECT id, echo_id, text, timestamp, author_id, parent_id, gif_url, is_warmth, is_deleted FROM comments WHERE echo_id = ? AND client_request_id = ? LIMIT 1',
+      [echoId, cleanReqId]
+    );
+    if (existing && existing.length > 0) {
+      return { ...formatInsertedCommentRow(existing[0]), _idempotentReplay: true };
+    }
+  }
+
   const commentId = `comm-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
   const time = Date.now();
 
-  await pool.query(
-    'INSERT INTO comments (id, echo_id, text, timestamp, author_id, parent_id, gif_url, is_warmth) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    [commentId, echoId, text, time, authorId || null, parentId || null, gifUrl || null, isWarmth ? 1 : 0]
-  );
+  try {
+    await pool.query(
+      'INSERT INTO comments (id, echo_id, text, timestamp, author_id, parent_id, gif_url, is_warmth, client_request_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [commentId, echoId, text, time, authorId || null, parentId || null, gifUrl || null, isWarmth ? 1 : 0, cleanReqId]
+    );
+  } catch (err) {
+    if (cleanReqId && (err?.code === 'ER_DUP_ENTRY' || err?.errno === 1062)) {
+      const [existing] = await pool.query(
+        'SELECT id, echo_id, text, timestamp, author_id, parent_id, gif_url, is_warmth, is_deleted FROM comments WHERE echo_id = ? AND client_request_id = ? LIMIT 1',
+        [echoId, cleanReqId]
+      );
+      if (existing && existing.length > 0) {
+        return { ...formatInsertedCommentRow(existing[0]), _idempotentReplay: true };
+      }
+    }
+    throw err;
+  }
 
   // Trigger notification for echo author
   try {
